@@ -1,0 +1,220 @@
+# ═══════════════════════════════════════════════════════════════
+# AMIGO SECRETO — .gitignore
+# ═══════════════════════════════════════════════════════════════
+
+# ─────────────────────────────────────────────
+# 🔐 SECRETOS Y CONFIGURACIÓN LOCAL
+# ─────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+credentials.json
+credenciales.json
+client_secrets.json
+token.json
+secrets.json
+
+# ─────────────────────────────────────────────
+# 📊 DATOS DEL EVENTO (PII + PINs + asignaciones)
+# NUNCA subir: contienen datos personales, PINs en claro,
+# emails, teléfonos, asignaciones secretas y la BD completa.
+# ─────────────────────────────────────────────
+data/
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.csv
+!data/.gitkeep
+
+# Excel/CSV de respuestas y credenciales
+respuestas_forms.xlsx
+respuestas_forms.csv
+participantes.csv
+credenciales.csv
+preview_email.html
+*.xlsx
+*.xls
+*.ods
+!requirements*.txt
+!pytest.ini
+
+# ─────────────────────────────────────────────
+# 🐍 PYTHON
+# ─────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# ─────────────────────────────────────────────
+# 🌐 VIRTUAL ENVIRONMENTS
+# ─────────────────────────────────────────────
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+.python-version
+
+# ─────────────────────────────────────────────
+# 🧪 PYTEST
+# ─────────────────────────────────────────────
+.pytest_cache/
+.cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+*.cover
+nosetests.xml
+
+# ─────────────────────────────────────────────
+# 📝 LOGS
+# ─────────────────────────────────────────────
+*.log
+logs/
+*.log.*
+
+# ─────────────────────────────────────────────
+# 💻 IDE / EDITORES
+# ─────────────────────────────────────────────
+# VS Code
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json.example
+
+# PyCharm / IntelliJ
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# Sublime Text
+*.sublime-workspace
+*.sublime-project
+
+# Vim
+*.swp
+*.swo
+*~
+.vim/
+
+# Emacs
+*~
+\#*\#
+.\#*
+
+# NetBeans
+nbproject/private/
+nbbuild/
+dist/
+nbdist/
+
+# ─────────────────────────────────────────────
+# 🖥️ SISTEMAS OPERATIVOS
+# ─────────────────────────────────────────────
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.bak
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Icon\r
+.fseventsd
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# ─────────────────────────────────────────────
+# 📦 NODE / BUILD (por si añades tooling)
+# ─────────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+dist/
+.next/
+out/
+.cache/
+
+# ─────────────────────────────────────────────
+# 🎨 HERRAMIENTAS VARIAS
+# ─────────────────────────────────────────────
+# Jupyter
+.ipynb_checkpoints/
+
+# Sphinx docs
+docs/_build/
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Ruff
+.ruff_cache/
+
+# Coverage
+coverage.xml
+
+# Backup temporales
+*.bak
+*.backup
+*.old
+*.orig
+*.tmp
+*.temp
+
+# Archivos temporales de sorteo / pruebas
+test_*.csv
+debug-*.py
+scratch*.py

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amigo Secreto · Steam Edition</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="page-landing">
+
+  <!-- HEADER STICKY -->
+  <header class="site-header">
+    <div class="search-box" id="search-box">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+      <input type="search" id="site-search" placeholder="Buscar en el sitio…" aria-label="Buscar">
+    </div>
+
+    <div class="header-actions">
+      <button class="icon-btn" title="Perfil">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+      </button>
+      <button class="icon-btn" title="Menú">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <a href="/" class="logo-header" aria-label="Amigo Secreto">
+        <svg class="logo-svg" viewBox="0 0 40 40">
+          <path d="M20 5 L35 20 L20 35 L5 20 Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M20 12 L28 20 L20 28 L12 20 Z" fill="currentColor" opacity="0.85"/>
+          <circle cx="20" cy="20" r="2" fill="#081919"/>
+        </svg>
+        <span class="logo-text">AMIGO</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- HERO -->
+  <section class="hero" id="hero">
+    <div class="hero-watermark" aria-hidden="true">
+      <svg viewBox="0 0 40 40">
+        <path d="M20 5 L35 20 L20 35 L5 20 Z" fill="none" stroke="currentColor" stroke-width="0.8"/>
+        <path d="M20 12 L28 20 L20 28 L12 20 Z" fill="currentColor" opacity="0.5"/>
+      </svg>
+    </div>
+
+    <div class="hero-text reveal">
+      <span class="hero-eyebrow">
+        <span class="dot"></span>
+        Evento en vivo · Edición Steam
+      </span>
+      <h1 class="hero-title">
+        <span class="solid">Amigo</span>
+        <span class="script">Secreto</span>
+      </h1>
+      <p class="hero-subtitle">
+        Descubre a quién le regalarás. Un juego, un sobre, un secreto.
+        Coordinado en vivo con tu grupo de Steam.
+      </p>
+
+      <div class="hero-cta">
+        <button class="btn btn-primary" id="cta-login">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+          Iniciar sesión
+        </button>
+      </div>
+    </div>
+
+    <!-- Tarjeta de login (glass) -->
+    <div class="login-card glass reveal" id="login-anchor">
+      <h2 class="login-card-title">Iniciar sesión</h2>
+      <p class="login-card-sub">Usa el código único y PIN de tu correo</p>
+
+      <form id="login-form" class="auth-form" novalidate>
+        <label class="field">
+          <span class="field-label">Usuario</span>
+          <input id="usuario" type="text" autocomplete="username" required placeholder="ej. analopez">
+        </label>
+        <label class="field">
+          <span class="field-label">Código único</span>
+          <input id="codigo" type="text" autocomplete="one-time-code" required
+                 placeholder="XXXX-XXXX" maxlength="9" style="text-transform: uppercase;">
+        </label>
+        <label class="field">
+          <span class="field-label">PIN</span>
+          <input id="pin" type="password" inputmode="numeric" pattern="\d{4}"
+                 autocomplete="current-password" required placeholder="4 dígitos" maxlength="4">
+        </label>
+
+        <div id="error" class="alert alert-error" hidden></div>
+
+        <button type="submit" id="btn-login" class="btn btn-primary btn-block">
+          Consultar mi amigo secreto
+        </button>
+      </form>
+
+      <div class="login-footer">
+        ¿Eres el organizador? <a href="/admin">Entrar al panel</a>
+      </div>
+    </div>
+
+    <!-- Menú inferior de iconos -->
+    <nav class="hero-nav" aria-label="Navegación rápida">
+      <a href="#hero" class="hero-nav-btn" title="Inicio">
+        <svg class="icon" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v10a2 2 0 0 1-2 2h-4v-6h-6v6H5a2 2 0 0 1-2-2Z"/></svg>
+      </a>
+      <a href="#gallery" class="hero-nav-btn" title="Secciones">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+      </a>
+      <a href="#features" class="hero-nav-btn" title="Reglas">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+      </a>
+      <a href="#login-anchor" class="hero-nav-btn" title="Entrar">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+      </a>
+    </nav>
+
+    <div class="hero-3d" aria-hidden="true" data-parallax="0.3">
+      <svg viewBox="0 0 200 200">
+        <defs>
+          <linearGradient id="g3d" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#CE1A1E"/>
+            <stop offset="100%" stop-color="#65060E"/>
+          </linearGradient>
+        </defs>
+        <path d="M100 20 L170 100 L100 180 L30 100 Z" fill="url(#g3d)" opacity="0.9"/>
+        <path d="M100 50 L145 100 L100 150 L55 100 Z" fill="none" stroke="#fff" stroke-width="1.5" opacity="0.6"/>
+        <path d="M100 20 L100 180 M30 100 L170 100" stroke="#fff" stroke-width="0.8" opacity="0.3"/>
+      </svg>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section class="features" id="features">
+    <div class="features-heading reveal">
+      <h2 class="section-title">
+        <span class="solid">Cómo</span>
+        <span class="script">Funciona</span>
+      </h2>
+      <p class="section-sub">Tres pasos simples y un secreto bien guardado.</p>
+    </div>
+
+    <div class="feature-stack">
+      <article class="feature-card glass reveal" style="--i:0">
+        <span class="feature-num">01</span>
+        <h3>Recibe tus credenciales</h3>
+        <p>Te enviamos por correo tu usuario, código único y PIN. Guárdalos.</p>
+        <button class="feature-arrow" aria-label="Siguiente">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </article>
+
+      <article class="feature-card glass reveal" style="--i:1">
+        <span class="feature-num">02</span>
+        <h3>Descubre tu amigo</h3>
+        <p>Inicia sesión y verás el nombre de la persona a la que le regalas.</p>
+        <button class="feature-arrow" aria-label="Siguiente">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </article>
+
+      <article class="feature-card glass reveal" style="--i:2">
+        <span class="feature-num">03</span>
+        <h3>Regala en secreto</h3>
+        <p>Presupuesto oficial $5–$6 USD. Compra durante el evento en vivo. No reveles.</p>
+        <button class="feature-arrow" aria-label="Siguiente">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </article>
+    </div>
+
+    <button class="scroll-btn" id="scroll-gulir">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+      <span>GULIR</span>
+    </button>
+  </section>
+
+  <!-- GALERÍA -->
+  <section class="gallery" id="gallery">
+    <div class="gallery-header reveal">
+      <h2 class="section-title"><span class="solid">Secciones</span><span class="script">del evento</span></h2>
+      <p class="section-sub">Todo lo que necesitas saber de un vistazo.</p>
+    </div>
+
+    <div class="gallery-grid">
+      <div class="g-cell g-square glass reveal">
+        <div class="g-content">
+          <span class="g-tag">Regalo</span>
+          <h3>$5 – $6 USD</h3>
+          <p>Presupuesto único para todos los participantes.</p>
+        </div>
+        <button class="g-arrow" aria-label="Más"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </div>
+
+      <div class="g-cell g-tall glass reveal">
+        <div class="g-content">
+          <span class="g-tag">Timing</span>
+          <h3>Evento en vivo</h3>
+          <p>Compra solo durante la llamada grupal. Sin compras previas.</p>
+        </div>
+        <button class="g-arrow" aria-label="Más"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </div>
+
+      <div class="g-cell g-feature glass reveal">
+        <div class="g-content">
+          <span class="g-tag g-tag-accent">Secreto</span>
+          <h3>Prohibido revelar</h3>
+          <p>No preguntes, no insinúes, no adivines. El regalo se mantiene anónimo hasta el final del evento.</p>
+        </div>
+        <button class="g-arrow g-arrow-accent" aria-label="Más"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </div>
+
+      <div class="g-cell g-small glass reveal">
+        <div class="g-content">
+          <span class="g-tag">Penalizaciones</span>
+          <h3>Reglas claras</h3>
+        </div>
+        <button class="g-arrow" aria-label="Más"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </div>
+
+      <div class="g-cell g-wide glass reveal">
+        <div class="g-content">
+          <span class="g-tag">Soporte</span>
+          <h3>¿Problemas? Escríbenos al admin</h3>
+          <p>Contacta al organizador si no recibiste tus credenciales o algo falla.</p>
+        </div>
+        <button class="g-arrow" aria-label="Más"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </div>
+    </div>
+
+    <button class="fab-plus" id="fab-contact" aria-label="Más información">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="footer-logo">
+      <svg viewBox="0 0 40 40">
+        <path d="M20 5 L35 20 L20 35 L5 20 Z" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M20 12 L28 20 L20 28 L12 20 Z" fill="currentColor"/>
+      </svg>
+    </div>
+    <p class="footer-text">CREATED BY AMIGO SECRETO · STEAM EDITION</p>
+    <p class="footer-hint">© 2026 · Todos los derechos reservados</p>
+  </footer>
+
+  <script src="/static/js/landing.js"></script>
+  <script src="/static/js/login.js"></script>
+</body>
+</html>

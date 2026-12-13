@@ -1,0 +1,1 @@
+"""Paquete principal del Amigo Secreto."""

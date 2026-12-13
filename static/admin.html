@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amigo Secreto · Admin</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="page-admin">
+
+  <main id="admin-login" class="admin-login-card glass">
+    <div class="admin-login-icon">🛠️</div>
+    <h1 class="admin-login-title">Panel Admin</h1>
+    <p class="admin-login-sub">Ingresa el token del archivo <code>.env</code></p>
+
+    <form id="admin-login-form" class="auth-form" novalidate style="text-align:left;">
+      <label class="field">
+        <span class="field-label">Token de administrador</span>
+        <input id="admin-token" type="password" required autocomplete="off"
+               placeholder="Pega el ADMIN_TOKEN aquí">
+      </label>
+      <div id="admin-error" class="alert alert-error" hidden></div>
+      <button type="submit" class="btn btn-primary btn-block">Entrar al panel</button>
+    </form>
+    <p style="margin-top:24px; font-size:13px;"><a href="/">← Volver al login</a></p>
+  </main>
+
+  <main id="admin-panel" hidden>
+    <header class="topbar">
+      <div class="topbar-brand">
+        <svg viewBox="0 0 40 40">
+          <path d="M20 5 L35 20 L20 35 L5 20 Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M20 12 L28 20 L20 28 L12 20 Z" fill="currentColor" opacity="0.85"/>
+          <circle cx="20" cy="20" r="2" fill="#081919"/>
+        </svg>
+        Panel · Amigo Secreto
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-refresh" class="btn btn-ghost btn-sm">↻ Actualizar</button>
+        <button id="btn-admin-logout" class="btn btn-ghost btn-sm">Salir</button>
+      </div>
+    </header>
+
+    <div class="admin-container">
+      <section class="stats-grid">
+        <div class="stat-card glass">
+          <span class="stat-label">Participantes</span>
+          <span id="stat-total" class="stat-value">—</span>
+        </div>
+        <div class="stat-card glass">
+          <span class="stat-label">Emails enviados</span>
+          <span id="stat-emails" class="stat-value">—</span>
+          <span id="stat-emails-sub" class="stat-sub">—</span>
+        </div>
+        <div class="stat-card glass">
+          <span class="stat-label">Asignaciones</span>
+          <span id="stat-assign" class="stat-value">—</span>
+          <span id="stat-assign-sub" class="stat-sub">—</span>
+        </div>
+        <div class="stat-card glass">
+          <span class="stat-label">Sorteo</span>
+          <span id="stat-sorteo" class="stat-value">—</span>
+          <span id="stat-sorteo-sub" class="stat-sub">—</span>
+        </div>
+      </section>
+
+      <section class="panel glass">
+        <div class="panel-header">
+          <h2>Integridad del sorteo</h2>
+          <span id="integrity-badge" class="badge">—</span>
+        </div>
+        <ul id="integrity-checks" class="checks-list"></ul>
+      </section>
+
+      <section class="panel glass">
+        <div class="panel-header"><h2>Acciones</h2></div>
+        <div class="actions-row">
+          <button id="btn-run-sorteo" class="btn btn-primary">🎲 Ejecutar sorteo</button>
+          <button id="btn-reset-sorteo" class="btn btn-danger">♻️ Reiniciar asignaciones</button>
+          <button id="btn-send-pending" class="btn btn-secondary">
+            ✉️ Enviar a faltantes <span id="pending-count" class="badge-count">0</span>
+          </button>
+          <button id="btn-send-all" class="btn btn-secondary">📨 Enviar a todos</button>
+        </div>
+        <p class="panel-hint">
+          El sorteo es irreversible una vez ejecutado. Los participantes podrán
+          consultar a su amigo secreto apenas termine.
+        </p>
+      </section>
+
+      <section class="panel glass">
+        <div class="panel-header">
+          <h2>Participantes</h2>
+          <input id="search" type="search" placeholder="Buscar…" class="search-input" style="max-width:320px;">
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Usuario</th>
+                <th>Nombre</th>
+                <th>Email</th>
+                <th>Email enviado</th>
+                <th>Asignación</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="participants-body">
+              <tr><td colspan="6" class="table-empty">Cargando…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="panel-hint">
+          🔒 El panel nunca muestra a quién le tocó a quién.
+          Pulsa <strong>👁️</strong> para ver los datos declarados por cada participante.
+        </p>
+      </section>
+    </div>
+  </main>
+
+  <div id="detail-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="detail-title">Detalle del participante</h3>
+        <button class="modal-close" data-close aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="detail-content">
+          <div class="state-loading"><div class="spinner"></div><p>Cargando…</p></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-copy-detail" class="btn btn-secondary" disabled>📋 Copiar credenciales</button>
+          <button class="btn btn-ghost" data-close>Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/static/js/admin.js"></script>
+</body>
+</html>
