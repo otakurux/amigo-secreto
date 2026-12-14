@@ -19,9 +19,6 @@ COLUMNAS_INSERT = [
 ]
 
 
-# ─────────────────────────────────────────────
-# Validación
-# ─────────────────────────────────────────────
 def validar_csv(df: pd.DataFrame) -> None:
     faltantes = [c for c in COLUMNAS_REQUERIDAS if c not in df.columns]
     if faltantes:
@@ -44,9 +41,6 @@ def validar_csv(df: pd.DataFrame) -> None:
         raise ValueError("\n\n".join(problemas))
 
 
-# ─────────────────────────────────────────────
-# Esquema
-# ─────────────────────────────────────────────
 def crear_esquema(con: psycopg.Connection) -> None:
     with con.cursor() as cur:
         cur.execute("""
@@ -83,7 +77,6 @@ def crear_esquema(con: psycopg.Connection) -> None:
         );
         """)
 
-        # Migración idempotente: añadir columnas nuevas si faltan
         cur.execute("""
         DO $$
         BEGIN
@@ -104,7 +97,6 @@ def crear_esquema(con: psycopg.Connection) -> None:
         $$;
         """)
 
-        # Vista admin — SIN pin_encrypted, SIN asignado_a
         cur.execute("DROP VIEW IF EXISTS admin_participants_view;")
         cur.execute("""
         CREATE VIEW admin_participants_view AS
@@ -120,9 +112,6 @@ def crear_esquema(con: psycopg.Connection) -> None:
     con.commit()
 
 
-# ─────────────────────────────────────────────
-# Carga
-# ─────────────────────────────────────────────
 def cargar(con: psycopg.Connection, df: pd.DataFrame) -> None:
     df = df.copy()
     for c in COLUMNAS_INSERT:
@@ -132,7 +121,6 @@ def cargar(con: psycopg.Connection, df: pd.DataFrame) -> None:
     if "pin" not in df.columns:
         raise ValueError("El CSV debe incluir la columna 'pin' (necesaria para cifrarla).")
 
-    # Cifrar PINs
     df["pin_encrypted"] = df["pin"].astype(str).apply(encrypt_pin)
 
     placeholders = ",".join(["%s"] * len(COLUMNAS_INSERT))
@@ -152,9 +140,6 @@ def cargar(con: psycopg.Connection, df: pd.DataFrame) -> None:
     con.commit()
 
 
-# ─────────────────────────────────────────────
-# Marcar email enviado
-# ─────────────────────────────────────────────
 def mark_email_sent(
     con: psycopg.Connection,
     usuarios: list[str],
@@ -171,9 +156,6 @@ def mark_email_sent(
     return affected
 
 
-# ─────────────────────────────────────────────
-# Resumen
-# ─────────────────────────────────────────────
 def resumen(con: psycopg.Connection) -> None:
     with con.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM participantes")
@@ -199,9 +181,6 @@ def resumen(con: psycopg.Connection) -> None:
             print(f"  · {u:22s} | {n:30s} | {c:9s} | {h[:12]}…")
 
 
-# ─────────────────────────────────────────────
-# Login
-# ─────────────────────────────────────────────
 def verificar_login(usuario: str, codigo: str, pin: str) -> tuple[bool, str]:
     try:
         con = db.connect()
@@ -226,9 +205,6 @@ def verificar_login(usuario: str, codigo: str, pin: str) -> tuple[bool, str]:
     return True, f"Login OK → {row[0]}"
 
 
-# ─────────────────────────────────────────────
-# Main
-# ─────────────────────────────────────────────
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--recreate", action="store_true",

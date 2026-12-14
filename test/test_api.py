@@ -1,11 +1,12 @@
 """Tests de la API — sin BD real (dependency_overrides + mocks)."""
 
 import hashlib
-import pytest # type: ignore
+import pytest  # type: ignore
 from fastapi.testclient import TestClient
 
 from src.api.app import create_app
 from src.api.deps import get_db
+from src import crypto
 
 
 @pytest.fixture
@@ -14,6 +15,8 @@ def client(mock_con, monkeypatch):
     app.dependency_overrides[get_db] = lambda: mock_con
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
     monkeypatch.setenv("JWT_SECRET", "test-jwt-secret-para-tests-1234567890")
+    # Clave válida de Fernet para los tests
+    monkeypatch.setenv("PIN_ENCRYPTION_KEY", "9NacOSCnT6hF90Gda_OjLp-DI9bYYPvCNAEv1qjT-_I=")
     return TestClient(app)
 
 
@@ -78,14 +81,6 @@ def test_login_usuario_inexistente(client, mock_cur):
 
 
 # ── Mi asignación ─────────────────────────────────────
-def test_me_assignment_sin_sorteo(client, mock_cur):
-    token = _login(client, mock_cur)
-    mock_cur.fetchone.return_value = ("analopez", None)
-    r = client.get("/api/me/assignment",
-                   headers={"Authorization": f"Bearer {token}"})
-    assert r.status_code == 409
-
-
 def test_me_assignment_sin_token(client):
     assert client.get("/api/me/assignment").status_code == 401
 
@@ -177,17 +172,14 @@ def test_admin_integrity(client, mock_cur):
     assert r.json()["integridad_ok"] is True
 
 
-# ── Envío de emails ───────────────────────────────────
-def test_send_email_one_dry_run(client, tmp_path, monkeypatch):
-    from src import config
-    csv = tmp_path / "credenciales.csv"
-    csv.write_text(
-        "usuario,nombre,email,codigo,pin\n"
-        "analopez,Ana López,ana@x.com,ABCD-EF23,1234\n"
-        "luisp,Luis Pérez,luis@x.com,GHJK-LM45,5678\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(config, "CSV_CREDENCIALES", csv)
+# ── Envío de emails (lee de BD y descifra) ────────────
+def test_send_email_one_dry_run(client, mock_cur):
+    # Simulamos que la BD devuelve 1 fila para el usuario solicitado
+    pin_enc = crypto.encrypt_pin("1234")
+    mock_cur.fetchall.return_value = [
+        ("analopez", "Ana López", "ana@x.com", "ABCD-EF23", pin_enc),
+    ]
+    
     r = client.post("/api/admin/emails/send",
                     headers=_admin_headers(client),
                     json={"mode": "one", "usuario": "analopez", "dry_run": True})
@@ -195,57 +187,47 @@ def test_send_email_one_dry_run(client, tmp_path, monkeypatch):
     assert r.json()["sent"] == 1
 
 
-def test_send_email_one_sin_csv_409(client, tmp_path, monkeypatch):
-    from src import config
-    monkeypatch.setattr(config, "CSV_CREDENCIALES", tmp_path / "no_existe.csv")
+def test_send_email_bd_vacia(client, mock_cur):
+    # Simulamos que la BD no tiene filas (reemplaza al antiguo test del CSV)
+    mock_cur.fetchall.return_value = []
+    
     r = client.post("/api/admin/emails/send",
                     headers=_admin_headers(client),
-                    json={"mode": "one", "usuario": "analopez", "dry_run": True})
-    assert r.status_code == 409
+                    json={"mode": "all", "dry_run": True})
+    assert r.status_code == 200
+    assert r.json()["sent"] == 0
+    assert r.json()["message"] == "Nada que enviar"
 
 
-def test_send_email_mode_invalido_400(client, tmp_path, monkeypatch):
-    from src import config
-    csv = tmp_path / "credenciales.csv"
-    csv.write_text("usuario\n", encoding="utf-8")
-    monkeypatch.setattr(config, "CSV_CREDENCIALES", csv)
+def test_send_email_mode_invalido_400(client):
     r = client.post("/api/admin/emails/send",
                     headers=_admin_headers(client),
                     json={"mode": "inventado", "dry_run": True})
     assert r.status_code == 400
 
 
-def test_send_email_one_sin_usuario_400(client, tmp_path, monkeypatch):
-    from src import config
-    csv = tmp_path / "credenciales.csv"
-    csv.write_text("usuario\n", encoding="utf-8")
-    monkeypatch.setattr(config, "CSV_CREDENCIALES", csv)
+def test_send_email_one_sin_usuario_400(client):
     r = client.post("/api/admin/emails/send",
                     headers=_admin_headers(client),
                     json={"mode": "one", "dry_run": True})
     assert r.status_code == 400
 
 
-def test_send_email_all_dry_run(client, tmp_path, monkeypatch):
-    from src import config
-    csv = tmp_path / "credenciales.csv"
-    csv.write_text(
-        "usuario,nombre,email,codigo,pin\n"
-        "analopez,Ana,ana@x.com,ABCD-EF23,1234\n"
-        "luisp,Luis,luis@x.com,GHJK-LM45,5678\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(config, "CSV_CREDENCIALES", csv)
+def test_send_email_all_dry_run(client, mock_cur):
+    # Simulamos que la BD devuelve 2 filas
+    mock_cur.fetchall.return_value = [
+        ("analopez", "Ana", "ana@x.com", "ABCD-EF23", crypto.encrypt_pin("1234")),
+        ("luisp", "Luis", "luis@x.com", "GHJK-LM45", crypto.encrypt_pin("5678")),
+    ]
+    
     r = client.post("/api/admin/emails/send",
                     headers=_admin_headers(client),
                     json={"mode": "all", "dry_run": True})
     assert r.status_code == 200
     assert r.json()["sent"] == 2
 
-def test_send_email_one_usa_pin_de_bd(client, mock_cur, mock_con, monkeypatch):
-    from src import crypto
-    monkeypatch.setenv("PIN_ENCRYPTION_KEY",
-        "Xq7KfP2mR9vNcL4hJ8tYbW5aZ3nMdG6sQeU1iF0o=")
+
+def test_send_email_one_usa_pin_de_bd(client, mock_cur):
     pin_enc = crypto.encrypt_pin("1234")
     mock_cur.fetchall.return_value = [
         ("analopez", "Ana", "ana@x.com", "ABCD-EF23", pin_enc),

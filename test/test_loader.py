@@ -143,10 +143,10 @@ def test_verificar_login_error_conexion(mocker):
 
 def test_cargar_cifra_el_pin(mock_con, mock_cur, sample_df, monkeypatch):
     monkeypatch.setenv("PIN_ENCRYPTION_KEY",
-        "Xq7KfP2mR9vNcL4hJ8tYbW5aZ3nMdG6sQeU1iF0o=")
+        "9NacOSCnT6hF90Gda_OjLp-DI9bYYPvCNAEv1qjT-_I=")  # clave válida
     loader.cargar(mock_con, sample_df)
     args, _ = mock_cur.executemany.call_args
     rows = args[1]
-    idx_pin_encrypted = loader.COLUMNAS_INSERT.index("pin_encrypted")
+    idx = loader.COLUMNAS_INSERT.index("pin_encrypted")
     for r in rows:
-        assert r[idx_pin_encrypted].startswith("gAAAAA")  # prefijo Fernet
+        assert r[idx].startswith("gAAAAA")
