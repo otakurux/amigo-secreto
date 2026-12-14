@@ -241,3 +241,17 @@ def test_send_email_all_dry_run(client, tmp_path, monkeypatch):
                     json={"mode": "all", "dry_run": True})
     assert r.status_code == 200
     assert r.json()["sent"] == 2
+
+def test_send_email_one_usa_pin_de_bd(client, mock_cur, mock_con, monkeypatch):
+    from src import crypto
+    monkeypatch.setenv("PIN_ENCRYPTION_KEY",
+        "Xq7KfP2mR9vNcL4hJ8tYbW5aZ3nMdG6sQeU1iF0o=")
+    pin_enc = crypto.encrypt_pin("1234")
+    mock_cur.fetchall.return_value = [
+        ("analopez", "Ana", "ana@x.com", "ABCD-EF23", pin_enc),
+    ]
+    r = client.post("/api/admin/emails/send",
+                    headers=_admin_headers(client),
+                    json={"mode": "one", "usuario": "analopez", "dry_run": True})
+    assert r.status_code == 200
+    assert r.json()["sent"] == 1

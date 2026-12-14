@@ -1,21 +1,21 @@
-"""src/loader.py — Carga CSV a PostgreSQL."""
+"""src/loader.py — Carga CSV a PostgreSQL con PIN cifrado."""
 
-import sys
-import hashlib
 import argparse
+import hashlib
 from datetime import datetime, timezone
 
 import pandas as pd
 import psycopg
 
 from src import config, db
+from src.crypto import encrypt_pin
 
 
-COLUMNAS_REQUERIDAS = ["usuario", "nombre", "email", "codigo", "pin_hash"]
+COLUMNAS_REQUERIDAS = ["usuario", "nombre", "email", "codigo", "pin_hash", "pin"]
 COLUMNAS_INSERT = [
     "usuario", "nombre", "email", "whatsapp", "steam_usuario",
     "steam_perfil", "steam_wishlist", "generos", "no_recibir",
-    "ampliacion", "codigo", "pin_hash", "timestamp",
+    "ampliacion", "codigo", "pin_hash", "timestamp", "pin_encrypted",
 ]
 
 
@@ -49,7 +49,6 @@ def validar_csv(df: pd.DataFrame) -> None:
 # ─────────────────────────────────────────────
 def crear_esquema(con: psycopg.Connection) -> None:
     with con.cursor() as cur:
-        # 1) Tabla base
         cur.execute("""
         CREATE TABLE IF NOT EXISTS participantes (
           id             SERIAL PRIMARY KEY,
@@ -65,38 +64,47 @@ def crear_esquema(con: psycopg.Connection) -> None:
           ampliacion     TEXT,
           codigo         TEXT UNIQUE NOT NULL,
           pin_hash       TEXT NOT NULL,
+          pin_encrypted  TEXT,
           "timestamp"    TEXT,
           asignado_a     TEXT,
-          email_sent_at  TIMESTAMPTZ
+          email_sent_at  TEXT
         );
         """)
 
-        # 2) Migración idempotente (TODAS las columnas)
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS whatsapp       TEXT;")
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS steam_usuario  TEXT;")
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS steam_perfil   TEXT;")
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS steam_wishlist TEXT;")
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS generos        TEXT;")
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS no_recibir     TEXT;")
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS ampliacion     TEXT;")
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS asignado_a     TEXT;")
-        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS email_sent_at  TIMESTAMPTZ;")
-
-        # 3) Índices
         cur.execute("CREATE INDEX IF NOT EXISTS idx_participantes_usuario ON participantes(usuario);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_participantes_codigo  ON participantes(codigo);")
 
-        # 4) Metadatos del sorteo
         cur.execute("""
         CREATE TABLE IF NOT EXISTS sorteo_meta (
           id       INTEGER PRIMARY KEY CHECK (id = 1),
-          fecha    TIMESTAMPTZ NOT NULL,
+          fecha    TEXT NOT NULL,
           total    INTEGER NOT NULL,
           semilla  TEXT
         );
         """)
 
-        # 5) Vista (DROP + CREATE para evitar conflictos con versiones previas)
+        # Migración idempotente: añadir columnas nuevas si faltan
+        cur.execute("""
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name='participantes' AND column_name='email_sent_at'
+          ) THEN
+            ALTER TABLE participantes ADD COLUMN email_sent_at TEXT;
+          END IF;
+
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name='participantes' AND column_name='pin_encrypted'
+          ) THEN
+            ALTER TABLE participantes ADD COLUMN pin_encrypted TEXT;
+          END IF;
+        END
+        $$;
+        """)
+
+        # Vista admin — SIN pin_encrypted, SIN asignado_a
         cur.execute("DROP VIEW IF EXISTS admin_participants_view;")
         cur.execute("""
         CREATE VIEW admin_participants_view AS
@@ -105,7 +113,7 @@ def crear_esquema(con: psycopg.Connection) -> None:
             steam_usuario, steam_perfil, steam_wishlist,
             generos, no_recibir, ampliacion,
             email_sent_at,
-            (asignado_a IS NOT NULL) AS has_assignment
+            (asignado_a IS NOT NULL)::int AS has_assignment
         FROM participantes;
         """)
 
@@ -118,8 +126,14 @@ def crear_esquema(con: psycopg.Connection) -> None:
 def cargar(con: psycopg.Connection, df: pd.DataFrame) -> None:
     df = df.copy()
     for c in COLUMNAS_INSERT:
-        if c not in df.columns:
+        if c not in df.columns and c != "pin_encrypted":
             df[c] = ""
+
+    if "pin" not in df.columns:
+        raise ValueError("El CSV debe incluir la columna 'pin' (necesaria para cifrarla).")
+
+    # Cifrar PINs
+    df["pin_encrypted"] = df["pin"].astype(str).apply(encrypt_pin)
 
     placeholders = ",".join(["%s"] * len(COLUMNAS_INSERT))
     cols = ",".join(f'"{c}"' if c == "timestamp" else c for c in COLUMNAS_INSERT)
@@ -131,7 +145,7 @@ def cargar(con: psycopg.Connection, df: pd.DataFrame) -> None:
         cur.executemany(sql, rows)
         cur.execute("""
         INSERT INTO sorteo_meta (id, fecha, total)
-        VALUES (1, CURRENT_TIMESTAMP, %s)
+        VALUES (1, CURRENT_TIMESTAMP::text, %s)
         ON CONFLICT (id) DO UPDATE
         SET fecha = EXCLUDED.fecha, total = EXCLUDED.total
         """, (len(df),))
@@ -168,10 +182,13 @@ def resumen(con: psycopg.Connection) -> None:
         sin_asignar = cur.fetchone()[0]
         cur.execute("SELECT COUNT(*) FROM participantes WHERE email_sent_at IS NULL")
         sin_email = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM participantes WHERE pin_encrypted IS NOT NULL AND pin_encrypted != ''")
+        con_pin = cur.fetchone()[0]
 
         print(f"\n📊 Total en BD          : {total}")
         print(f"📊 Pendientes sorteo    : {sin_asignar}")
         print(f"📊 Pendientes de email  : {sin_email}")
+        print(f"📊 Con PIN cifrado      : {con_pin}")
 
         cur.execute("""
             SELECT usuario, nombre, codigo, pin_hash
@@ -252,9 +269,5 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         con.close()
 
-    print("\n💾 Datos cargados en PostgreSQL")
+    print("\n💾 Datos cargados en PostgreSQL (PIN cifrado con Fernet)")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
