@@ -1,7 +1,7 @@
 """src/api/routes/admin.py"""
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from src import admin, sorteo as sorteo_mod, mailer, loader, config
@@ -14,6 +14,7 @@ router = APIRouter(
 )
 
 
+# ── Stats / participantes ─────────────────────────────
 @router.get("/stats")
 def stats(con=Depends(get_db)):
     return admin.get_stats(con)
@@ -24,6 +25,40 @@ def participants(con=Depends(get_db)):
     return admin.list_participants_summary(con)
 
 
+# ── Carga de participantes (rutas específicas ANTES de /{usuario}) ──
+class ParticipantIn(BaseModel):
+    usuario: str
+    nombre: str
+    email: str
+    whatsapp: str | None = None
+    steam_usuario: str | None = None
+    steam_perfil: str | None = None
+    steam_wishlist: str | None = None
+    generos: str | None = None
+    no_recibir: str | None = None
+    ampliacion: str | None = None
+
+
+class ParticipantsBulkIn(BaseModel):
+    participantes: list[ParticipantIn]
+
+
+@router.post("/participants/upload")
+def upload_participants(payload: ParticipantsBulkIn, con=Depends(get_db)):
+    rows = [p.model_dump() for p in payload.participantes]
+    return admin.add_participants(con, rows)
+
+
+@router.post("/participants/upload-csv")
+async def upload_participants_csv(file: UploadFile = File(...), con=Depends(get_db)):
+    content = (await file.read()).decode("utf-8")
+    rows = admin.parse_csv(content)
+    if not rows:
+        raise HTTPException(400, "CSV vacío o sin encabezados válidos")
+    return admin.add_participants(con, rows)
+
+
+# ── Detalle individual (después de rutas específicas) ──
 @router.get("/participants/{usuario}")
 def participant_detail(usuario: str, con=Depends(get_db)):
     p = admin.get_participant_detail(con, usuario)
@@ -32,11 +67,13 @@ def participant_detail(usuario: str, con=Depends(get_db)):
     return p
 
 
+# ── Integridad ────────────────────────────────────────
 @router.get("/integrity")
 def integrity(con=Depends(get_db)):
     return admin.validate_sorteo_integrity(con)
 
 
+# ── Sorteo ────────────────────────────────────────────
 @router.post("/sorteo/run")
 def run_sorteo(con=Depends(get_db)):
     try:
@@ -52,6 +89,7 @@ def reset_sorteo(con=Depends(get_db)):
     return {"ok": True, "reseteados": n}
 
 
+# ── Emails ────────────────────────────────────────────
 class SendEmailsRequest(BaseModel):
     mode: str
     usuario: str | None = None
@@ -80,15 +118,18 @@ def send_emails(body: SendEmailsRequest, con=Depends(get_db)):
         df = df[df["usuario"].isin(pendientes)]
 
     if df.empty:
-        return {"ok": True, "message": "Nada que enviar",
-                "sent": 0, "failed": 0, "skipped": 0, "results": []}
+        return {
+            "ok": True, "message": "Nada que enviar",
+            "sent": 0, "failed": 0, "skipped": 0, "results": [],
+        }
 
     smtp = config.get_smtp_config()
     if not smtp["enabled"] and not body.dry_run:
         raise HTTPException(400, "EMAIL_ENABLED=false. Actívalo o usa dry_run=true.")
 
-    results = mailer.send_all(smtp, df, dry_run=body.dry_run,
-                              app_url=config.get_app_url())
+    results = mailer.send_all(
+        smtp, df, dry_run=body.dry_run, app_url=config.get_app_url()
+    )
 
     if not body.dry_run:
         enviados = results.loc[results["status"] == "sent", "usuario"].tolist()
@@ -108,6 +149,7 @@ def send_emails(body: SendEmailsRequest, con=Depends(get_db)):
     }
 
 
+# ── Credenciales ──────────────────────────────────────
 @router.get("/credentials/{usuario}")
 def get_credentials(usuario: str):
     if not config.env_bool("ALLOW_ADMIN_PREVIEW", default=False):
