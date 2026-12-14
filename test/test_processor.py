@@ -1,6 +1,6 @@
 """Tests del módulo de ingesta (descarga, renombrado, validación, credenciales)."""
 import re
-import pytest
+import pytest # type: ignore
 from src import processor
 
 

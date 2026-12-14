@@ -1,6 +1,6 @@
 """Tests de src/mailer.py — sin BD real ni SMTP real."""
 
-import pytest
+import pytest # type: ignore
 from unittest.mock import MagicMock
 from src import mailer
 

@@ -1,6 +1,6 @@
 """Tests de src/sorteo.py — sin BD real (todo mockeado)."""
 
-import pytest
+import pytest # type: ignore
 from src import sorteo
 
 

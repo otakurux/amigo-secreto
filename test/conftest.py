@@ -2,7 +2,7 @@
 
 import sys
 import hashlib
-import pytest
+import pytest # type: ignore
 import pandas as pd
 from pathlib import Path
 from unittest.mock import MagicMock

@@ -1,7 +1,7 @@
 """Tests de la API — sin BD real (dependency_overrides + mocks)."""
 
 import hashlib
-import pytest
+import pytest # type: ignore
 from fastapi.testclient import TestClient
 
 from src.api.app import create_app
