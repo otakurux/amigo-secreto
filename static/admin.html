@@ -89,7 +89,7 @@
         </p>
       </section>
 
-      <!-- ✅ NUEVA SECCIÓN: Cargar participantes -->
+      <!-- ✅ Sección: Cargar participantes -->
       <section class="panel glass">
         <div class="panel-header"><h2>Cargar participantes</h2></div>
 
@@ -122,6 +122,34 @@
             <button id="btn-add-manual" class="btn btn-secondary">➕ Agregar</button>
           </div>
           <div id="manual-status" class="panel-hint" style="margin-top:10px;" hidden></div>
+        </div>
+      </section>
+
+      <!-- ✅ Sección: Procesamiento y carga de datos (scripts .py) -->
+      <section class="panel glass">
+        <div class="panel-header"><h2>Procesamiento y carga de datos</h2></div>
+
+        <div class="actions-row" style="flex-wrap:wrap; gap:12px;">
+          <button id="btn-run-process" class="btn btn-primary">
+            🧮 Procesar datos (Excel → CSV)
+          </button>
+          <button id="btn-run-load" class="btn btn-secondary">
+            ⬆️ Cargar CSV → PostgreSQL
+          </button>
+          <button id="btn-run-load-recreate" class="btn btn-danger">
+            ♻️ Recrear y cargar
+          </button>
+        </div>
+
+        <p class="panel-hint">
+          <strong>Procesar</strong> ejecuta <code>data-processing.py</code> (lee el Excel, valida y genera <code>credenciales.csv</code>).<br>
+          <strong>Cargar</strong> ejecuta <code>data-load.py</code> (inserta el CSV en PostgreSQL).<br>
+          <strong>Recrear</strong> agrega <code>--recreate</code> (borra y vuelve a crear las tablas antes de cargar).
+        </p>
+
+        <div id="data-run-output" class="panel-hint" style="margin-top:12px;" hidden>
+          <strong>Salida:</strong>
+          <pre id="data-run-console" style="max-height:280px; overflow:auto; background:#0b1220; color:#cbd5e1; padding:12px; border-radius:8px; font-size:12px; white-space:pre-wrap;"></pre>
         </div>
       </section>
 

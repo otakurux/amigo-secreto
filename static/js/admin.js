@@ -33,14 +33,13 @@ function authHeaders() {
 
 async function api(path, options = {}) {
   const isFormData = options.body instanceof FormData;
-  const res = await fetch(path, {
-    ...options,
-    headers: {
-      ...(isFormData ? {} : { "Content-Type": "application/json" }),
-      ...authHeaders(),
-      ...(options.headers || {}),
-    },
-  });
+  const hasBody = options.body !== undefined && options.body !== null && options.body !== "";
+  const headers = { ...authHeaders(), ...(options.headers || {}) };
+  if (hasBody && !isFormData && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const res = await fetch(path, { ...options, headers });
 
   if (res.status === 401) { logout(); throw new Error("Sesión expirada"); }
   if (!res.ok) {
@@ -403,7 +402,7 @@ document.querySelectorAll("#detail-modal [data-close]").forEach((el) => {
   });
 });
 
-/* ── Sorteo (ya existente, usa los endpoints actuales) ── */
+/* ── Sorteo ──────────────────────────────────────── */
 document.getElementById("btn-run-sorteo").addEventListener("click", async () => {
   if (!confirm("¿Ejecutar el sorteo ahora?\n\nSolo se puede ejecutar una vez.")) return;
   try {
@@ -426,7 +425,7 @@ document.getElementById("btn-reset-sorteo").addEventListener("click", async () =
   }
 });
 
-/* ── NUEVO: Carga de participantes ───────────────── */
+/* ── Carga de participantes ──────────────────────── */
 const $csvInput    = document.getElementById("csv-input");
 const $btnUpload   = document.getElementById("btn-upload-csv");
 const $uploadStat  = document.getElementById("upload-status");
@@ -532,6 +531,73 @@ $btnTemplate.addEventListener("click", () => {
   a.click();
   URL.revokeObjectURL(a.href);
 });
+
+/* ── Procesamiento y carga de datos (scripts .py) ── */
+const $dataOutput  = document.getElementById("data-run-output");
+const $dataConsole = document.getElementById("data-run-console");
+
+function showDataOutput(result) {
+  $dataOutput.hidden = false;
+  const header = result.ok
+    ? "✅ Script ejecutado correctamente\n\n"
+    : `❌ Script falló (returncode=${result.returncode})\n\n`;
+  const parts = [header];
+  if (result.stdout) parts.push("── STDOUT ──\n" + result.stdout);
+  if (result.stderr) parts.push("── STDERR ──\n" + result.stderr);
+  $dataConsole.textContent = parts.join("\n");
+  $dataConsole.scrollTop = 0;
+}
+
+async function runDataScript(kind, btn) {
+  const cfgMap = {
+    process:  { url: "/api/admin/data/process", body: null,
+                loading: "⏳ Procesando…", original: "🧮 Procesar datos (Excel → CSV)" },
+    load:     { url: "/api/admin/data/load", body: { recreate: false },
+                loading: "⏳ Cargando…", original: "⬆️ Cargar CSV → PostgreSQL" },
+    recreate: { url: "/api/admin/data/load", body: { recreate: true },
+                loading: "⏳ Recreando…", original: "♻️ Recrear y cargar" },
+  };
+  const cfg = cfgMap[kind];
+  if (!cfg) return;
+
+  if (kind === "recreate" &&
+      !confirm("¿Borrar y recrear TODAS las tablas antes de cargar?\n\nSe perderán los datos actuales.")) {
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = cfg.loading;
+  $dataOutput.hidden = true;
+
+  try {
+    const opts = { method: "POST" };
+    if (cfg.body !== null) {
+      opts.body = JSON.stringify(cfg.body);
+    }
+    const r = await api(cfg.url, opts);
+    showDataOutput(r);
+    if (r.ok) {
+      toast(`✅ ${kind === "process" ? "Procesamiento" : "Carga"} completado`, "ok", 5000);
+      await refresh();
+    } else {
+      toast(`❌ Falló (ver salida)`, "fail", 6000);
+    }
+  } catch (err) {
+    $dataOutput.hidden = false;
+    $dataConsole.textContent = `❌ ${err.message}`;
+    toast(`❌ ${err.message}`, "fail", 6000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = cfg.original;
+  }
+}
+
+document.getElementById("btn-run-process")
+  .addEventListener("click", (e) => runDataScript("process", e.currentTarget));
+document.getElementById("btn-run-load")
+  .addEventListener("click", (e) => runDataScript("load", e.currentTarget));
+document.getElementById("btn-run-load-recreate")
+  .addEventListener("click", (e) => runDataScript("recreate", e.currentTarget));
 
 /* ── Init ────────────────────────────────────────── */
 if (sessionStorage.getItem(TOKEN_KEY)) {

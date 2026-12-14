@@ -1,5 +1,9 @@
 """src/api/routes/admin.py"""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pandas as pd
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -169,3 +173,60 @@ def get_credentials(usuario: str):
         "codigo": r["codigo"],
         "pin": r["pin"],
     }
+
+
+# ── Procesamiento / carga de datos (wrappers .py) ─────
+def _find_project_root() -> Path:
+    """Busca hacia arriba el directorio que contiene data-load.py o data-processing.py."""
+    current = Path(__file__).resolve().parent
+    for _ in range(6):
+        if (current / "data-load.py").exists() or (current / "data-processing.py").exists():
+            return current
+        current = current.parent
+    # Fallback: /opt/render/project/src/src/api/routes/admin.py → parents[3]
+    return Path(__file__).resolve().parents[3]
+
+
+def _run_script(script_name: str, args: list[str] | None = None, timeout: int = 300) -> dict:
+    project_root = _find_project_root()
+    script_path = project_root / script_name
+    if not script_path.exists():
+        raise HTTPException(500, f"No existe {script_name} en {project_root}")
+
+    cmd = [sys.executable, str(script_path)] + (args or [])
+    try:
+        result = subprocess.run(
+            cmd,
+            cwd=str(project_root),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, f"{script_name} excedió el timeout de {timeout}s")
+    except Exception as e:
+        raise HTTPException(500, f"Error ejecutando {script_name}: {e}")
+
+    return {
+        "ok": result.returncode == 0,
+        "returncode": result.returncode,
+        "stdout": result.stdout[-8000:],
+        "stderr": result.stderr[-8000:],
+    }
+
+
+class LoadDataRequest(BaseModel):
+    recreate: bool = False
+
+
+@router.post("/data/process")
+def run_data_processing(con=Depends(get_db)):
+    """Ejecuta data-processing.py (Excel → CSV con credenciales)."""
+    return _run_script("data-processing.py", timeout=300)
+
+
+@router.post("/data/load")
+def run_data_load(body: LoadDataRequest | None = None, con=Depends(get_db)):
+    """Ejecuta data-load.py (CSV → PostgreSQL)."""
+    args = ["--recreate"] if (body and body.recreate) else []
+    return _run_script("data-load.py", args=args, timeout=300)
