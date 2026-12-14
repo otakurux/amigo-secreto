@@ -237,6 +237,12 @@ function toast(msg, kind = "ok", duration = 3500) {
   toastTimer = setTimeout(() => { $t.hidden = true; }, duration);
 }
 
+/* Primer motivo de fallo devuelto por la API (si lo hay) */
+function firstError(r) {
+  const f = (r.results || []).find(x => x.status === "failed" && x.error);
+  return f ? f.error : "";
+}
+
 /* ── Envío individual ────────────────────────────── */
 async function sendOne(usuario, email, reenvio, btn) {
   const msg = reenvio
@@ -255,7 +261,7 @@ async function sendOne(usuario, email, reenvio, btn) {
     });
 
     if (r.sent > 0)        toast(`✅ Enviado a ${usuario}`, "ok");
-    else if (r.failed > 0) toast(`❌ Error al enviar a ${usuario}`, "fail");
+    else if (r.failed > 0) toast(`❌ ${usuario}: ${firstError(r) || "error al enviar"}`, "fail", 12000);
     else                   toast("⚠️ Omitido (email inválido)", "warn");
 
     await refresh();
@@ -291,7 +297,8 @@ async function sendBatch(mode) {
       const parts = [`${r.sent} enviados`];
       if (r.failed) parts.push(`${r.failed} fallidos`);
       if (r.skipped) parts.push(`${r.skipped} omitidos`);
-      toast(`📨 ${parts.join(" · ")}`, r.failed > 0 ? "warn" : "ok", 5000);
+      const why = r.failed > 0 ? ` — ${firstError(r)}` : "";
+      toast(`📨 ${parts.join(" · ")}${why}`, r.failed > 0 ? "warn" : "ok", r.failed > 0 ? 12000 : 5000);
     }
     await refresh();
   } catch (err) {

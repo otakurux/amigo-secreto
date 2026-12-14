@@ -73,7 +73,7 @@ def get_admin_token() -> str:
 def get_smtp_config() -> dict:
     return {
         "host":     os.getenv("SMTP_HOST", "").strip(),
-        "port":     int(os.getenv("SMTP_PORT", "587")),
+        "port":     int(os.getenv("SMTP_PORT", "").strip() or "587"),
         "user":     os.getenv("SMTP_USER", "").strip(),
         "password": os.getenv("SMTP_PASSWORD", ""),
         "from":     os.getenv("SMTP_FROM", "no-reply@amigosecreto.local").strip(),

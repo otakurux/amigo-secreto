@@ -18,7 +18,7 @@ import smtplib
 import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from email.utils import formataddr
+from email.utils import formataddr, parseaddr
 from html import escape as h_escape
 
 import pandas as pd
@@ -240,40 +240,93 @@ def render_credentials_text(nombre: str, usuario: str, codigo: str, pin: str,
 # ──────────────────────────────────────────────────────────────
 # Envío individual
 # ──────────────────────────────────────────────────────────────
-def send_credentials_email(smtp_config: dict, to_email: str, nombre: str,
-                           usuario: str, codigo: str, pin: str,
-                           dry_run: bool = False,
-                           app_url: str = "http://localhost:8000") -> bool:
+def _split_sender(raw: str) -> tuple[str, str]:
+    """
+    Acepta SMTP_FROM como 'correo@x.com' o como 'Nombre <correo@x.com>'.
+    (Antes se envolvía el valor completo en formataddr y, con el segundo formato,
+    el encabezado quedaba 'Nombre <Nombre <correo>>' y el remitente del sobre vacío.)
+    """
+    name, addr = parseaddr(raw or "")
+    return (name or "Amigo Secreto"), addr
+
+
+def _describe_error(exc: Exception, host: str, port) -> tuple[str, bool]:
+    """Devuelve (mensaje legible, es_error_de_conexión)."""
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return (f"Autenticación rechazada por {host} ({exc.smtp_code}). "
+                "Revisa SMTP_USER/SMTP_PASSWORD; en Gmail hace falta una "
+                "'contraseña de aplicación', no la contraseña normal.", False)
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return (f"Remitente rechazado ({exc.smtp_code}): revisa SMTP_FROM; "
+                "debe ser la cuenta con la que inicias sesión.", False)
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return "El servidor rechazó el correo del destinatario.", False
+    if isinstance(exc, (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError)):
+        return (f"El servidor {host}:{port} cortó la conexión ({exc}).", True)
+    if isinstance(exc, ssl.SSLError):
+        return (f"Error TLS con {host}:{port} ({exc}). ¿Puerto 465 = SSL, "
+                "587 = STARTTLS?", True)
+    if isinstance(exc, OSError):   # incluye TimeoutError, ConnectionRefused, gaierror
+        return (f"No se pudo conectar a {host}:{port} ({exc or type(exc).__name__}). "
+                "Causas habituales: el hosting bloquea los puertos SMTP "
+                "(Render gratis bloquea 25/465/587), o host/puerto incorrectos.", True)
+    return f"{type(exc).__name__}: {exc}", False
+
+
+def _try_send(smtp_config: dict, to_email: str, nombre: str, usuario: str,
+              codigo: str, pin: str, dry_run: bool = False,
+              app_url: str = "http://localhost:8000") -> tuple[bool, str, bool]:
+    """Devuelve (ok, error, error_de_conexión)."""
     if dry_run:
         print(f"[DRY-RUN] → {to_email} | usuario={usuario} codigo={codigo} pin={pin}")
-        return True
+        return True, "", False
 
     if not smtp_config.get("host"):
         print("❌ SMTP no configurado")
-        return False
+        return False, "SMTP no configurado: falta SMTP_HOST", True
+
+    from_name, from_addr = _split_sender(smtp_config.get("from", ""))
+    if "@" not in from_addr:
+        return False, "SMTP_FROM inválido: no contiene una dirección de correo", True
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = "🎁 Tus credenciales del Amigo Secreto"
-    msg["From"]    = formataddr(("Amigo Secreto", smtp_config["from"]))
+    msg["From"]    = formataddr((from_name, from_addr))
     msg["To"]      = to_email
-    msg["Reply-To"] = formataddr(("Amigo Secreto", smtp_config["from"]))
+    msg["Reply-To"] = formataddr((from_name, from_addr))
 
     msg.attach(MIMEText(
         render_credentials_text(nombre, usuario, codigo, pin, app_url), "plain"))
     msg.attach(MIMEText(
         render_credentials_email(nombre, usuario, codigo, pin, app_url), "html"))
 
+    host, port = smtp_config["host"], smtp_config["port"]
     try:
-        with smtplib.SMTP(smtp_config["host"], smtp_config["port"], timeout=15) as server:
-            if smtp_config.get("use_tls", True):
-                server.starttls(context=ssl.create_default_context())
+        ctx = ssl.create_default_context()
+        if int(port) == 465:       # SSL implícito
+            server_cm = smtplib.SMTP_SSL(host, port, timeout=15, context=ctx)
+        else:
+            server_cm = smtplib.SMTP(host, port, timeout=15)
+        with server_cm as server:
+            if int(port) != 465 and smtp_config.get("use_tls", True):
+                server.starttls(context=ctx)
             if smtp_config.get("user"):
                 server.login(smtp_config["user"], smtp_config["password"])
-            server.send_message(msg)
-        return True
+            server.send_message(msg, from_addr=from_addr)
+        return True, "", False
     except Exception as e:
-        print(f"❌ Error enviando a {to_email}: {e}")
-        return False
+        error, is_conn = _describe_error(e, host, port)
+        print(f"❌ Error enviando a {to_email}: {error}")
+        return False, error, is_conn
+
+
+def send_credentials_email(smtp_config: dict, to_email: str, nombre: str,
+                           usuario: str, codigo: str, pin: str,
+                           dry_run: bool = False,
+                           app_url: str = "http://localhost:8000") -> bool:
+    ok, _, _ = _try_send(smtp_config, to_email, nombre, usuario, codigo, pin,
+                         dry_run=dry_run, app_url=app_url)
+    return ok
 
 
 # ──────────────────────────────────────────────────────────────
@@ -285,6 +338,7 @@ def send_all(smtp_config: dict, df: pd.DataFrame,
              limit: int | None = None) -> pd.DataFrame:
     results = []
     df_iter = df.head(limit) if limit else df
+    conn_error = ""   # si falla la conexión, no tiene sentido reintentar con cada fila
 
     for _, row in df_iter.iterrows():
         email   = str(row.get("email", "")).strip()
@@ -295,17 +349,24 @@ def send_all(smtp_config: dict, df: pd.DataFrame,
                             "status": "skipped", "error": "email inválido"})
             continue
 
-        ok = send_credentials_email(
+        if conn_error:
+            results.append({"usuario": usuario, "email": email, "status": "failed",
+                            "error": f"No se intentó (fallo de conexión previo): {conn_error}"})
+            continue
+
+        ok, error, is_conn = _try_send(
             smtp_config=smtp_config, to_email=email,
             nombre=str(row["nombre"]), usuario=usuario,
             codigo=str(row["codigo"]), pin=str(row["pin"]),
             dry_run=dry_run, app_url=app_url,
         )
+        if not ok and is_conn:
+            conn_error = error
         results.append({
             "usuario": usuario,
             "email":   email,
             "status":  "dry_run" if dry_run else ("sent" if ok else "failed"),
-            "error":   "" if ok else "ver log",
+            "error":   "" if ok else error,
         })
 
     return pd.DataFrame(results)
