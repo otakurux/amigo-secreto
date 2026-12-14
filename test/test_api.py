@@ -288,15 +288,51 @@ def test_run_script_rechaza_ejecucion_simultanea(client):
     assert r.status_code == 409
 
 
-def test_run_script_devuelve_stdout_y_codigo(monkeypatch):
-    """Ejecuta un script real (data-processing.py sin FILE_ID) y verifica el formato."""
+def test_run_script_devuelve_stdout_y_codigo(monkeypatch, tmp_path):
+    """
+    Ejecuta scripts *falsos* en un directorio temporal. No toca data-processing.py:
+    ese script lee tu .env (FILE_ID), descarga la hoja real y escribe credenciales,
+    y un monkeypatch en este proceso no llega al subproceso.
+    """
     from src.api.routes import admin as admin_routes
-    monkeypatch.delenv("FILE_ID", raising=False)
-    monkeypatch.setenv("DATA_DIR", "/tmp/_tests_no_data")
-    res = admin_routes._run_script("data-processing.py", timeout=60)
+
+    (tmp_path / "falla.py").write_text(
+        "import sys\nprint('salida ok')\n"
+        "print('detalle del error', file=sys.stderr)\nsys.exit(3)\n",
+        encoding="utf-8")
+    (tmp_path / "bien.py").write_text("print('hecho')\n", encoding="utf-8")
+    monkeypatch.setattr(admin_routes, "_find_project_root", lambda: tmp_path)
+
+    res = admin_routes._run_script("falla.py", timeout=30)
     assert set(res) == {"ok", "returncode", "stdout", "stderr"}
-    assert res["ok"] is False and res["returncode"] == 1
-    assert "FILE_ID" in res["stdout"] + res["stderr"]
+    assert res["ok"] is False and res["returncode"] == 3
+    assert res["stdout"].strip() == "salida ok"
+    assert res["stderr"].strip() == "detalle del error"
+
+    res = admin_routes._run_script("bien.py", timeout=30)
+    assert res["ok"] is True and res["returncode"] == 0
+    assert "hecho" in res["stdout"]
+
+
+def test_run_script_timeout_devuelve_504(monkeypatch, tmp_path):
+    from fastapi import HTTPException
+    from src.api.routes import admin as admin_routes
+
+    (tmp_path / "lento.py").write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+    monkeypatch.setattr(admin_routes, "_find_project_root", lambda: tmp_path)
+    with pytest.raises(HTTPException) as exc:
+        admin_routes._run_script("lento.py", timeout=1)
+    assert exc.value.status_code == 504
+
+
+def test_run_script_inexistente_devuelve_500(monkeypatch, tmp_path):
+    from fastapi import HTTPException
+    from src.api.routes import admin as admin_routes
+
+    monkeypatch.setattr(admin_routes, "_find_project_root", lambda: tmp_path)
+    with pytest.raises(HTTPException) as exc:
+        admin_routes._run_script("no_existe.py")
+    assert exc.value.status_code == 500
 
 
 # ── Alta de participantes ─────────────────────────────

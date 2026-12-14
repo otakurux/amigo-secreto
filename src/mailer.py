@@ -14,8 +14,11 @@ Sin JavaScript embebido (Gmail y otros clientes lo eliminan).
 El usuario selecciona manualmente el valor que necesite.
 """
 
+import json
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.utils import formataddr, parseaddr
@@ -240,6 +243,53 @@ def render_credentials_text(nombre: str, usuario: str, codigo: str, pin: str,
 # ──────────────────────────────────────────────────────────────
 # Envío individual
 # ──────────────────────────────────────────────────────────────
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+def _send_via_brevo(api_key: str, from_name: str, from_addr: str, to_email: str,
+                    nombre: str, subject: str, html: str,
+                    timeout: int = 15) -> tuple[bool, str, bool]:
+    """
+    Envía por la API HTTPS de Brevo. Sale por el puerto 443, así que funciona en
+    hostings que bloquean SMTP (p. ej. Render gratis). Devuelve (ok, error, error_de_conexión).
+    """
+    payload = {
+        "sender": {"name": from_name, "email": from_addr},
+        "to": [{"email": to_email, "name": nombre}],
+        "subject": subject,
+        "htmlContent": html,
+    }
+    req = urllib.request.Request(
+        BREVO_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"api-key": api_key, "accept": "application/json",
+                 "content-type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout):
+            return True, "", False
+    except urllib.error.HTTPError as e:
+        try:
+            detalle = json.loads(e.read().decode("utf-8", "replace")).get("message", "")
+        except Exception:
+            detalle = ""
+        if e.code in (401, 403):
+            msg = (f"Brevo rechazó la API key ({e.code}). Revisa BREVO_API_KEY: debe ser "
+                   "una API key v3 ('xkeysib-…'), no la clave SMTP.")
+        elif e.code == 400 and "sender" in detalle.lower():
+            msg = (f"Brevo rechazó el remitente ({detalle}). Verifica {from_addr} en "
+                   "Brevo → Senders, domains & dedicated IPs, y usa esa misma dirección en SMTP_FROM.")
+        elif e.code == 429:
+            msg = "Brevo: límite de envíos alcanzado (429). Espera o revisa tu cupo diario."
+        else:
+            msg = f"Brevo respondió {e.code}: {detalle or e.reason}"
+        return False, msg, False
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        return False, f"No se pudo conectar a api.brevo.com ({reason}).", True
+
+
 def _split_sender(raw: str) -> tuple[str, str]:
     """
     Acepta SMTP_FROM como 'correo@x.com' o como 'Nombre <correo@x.com>'.
@@ -268,8 +318,10 @@ def _describe_error(exc: Exception, host: str, port) -> tuple[str, bool]:
                 "587 = STARTTLS?", True)
     if isinstance(exc, OSError):   # incluye TimeoutError, ConnectionRefused, gaierror
         return (f"No se pudo conectar a {host}:{port} ({exc or type(exc).__name__}). "
-                "Causas habituales: el hosting bloquea los puertos SMTP "
-                "(Render gratis bloquea 25/465/587), o host/puerto incorrectos.", True)
+                "Se probaron todas las direcciones del servidor (IPv4 e IPv6) y ninguna "
+                "conectó; el error mostrado es el de la última. Causas habituales: el "
+                "hosting bloquea los puertos SMTP (Render gratis bloquea 25/465/587; "
+                "alternativa: BREVO_API_KEY), o host/puerto incorrectos.", True)
     return f"{type(exc).__name__}: {exc}", False
 
 
@@ -281,16 +333,27 @@ def _try_send(smtp_config: dict, to_email: str, nombre: str, usuario: str,
         print(f"[DRY-RUN] → {to_email} | usuario={usuario} codigo={codigo} pin={pin}")
         return True, "", False
 
-    if not smtp_config.get("host"):
-        print("❌ SMTP no configurado")
-        return False, "SMTP no configurado: falta SMTP_HOST", True
-
     from_name, from_addr = _split_sender(smtp_config.get("from", ""))
     if "@" not in from_addr:
         return False, "SMTP_FROM inválido: no contiene una dirección de correo", True
 
+    subject = "🎁 Tus credenciales del Amigo Secreto"
+    brevo_key = smtp_config.get("brevo_api_key", "")
+
+    if brevo_key:
+        ok, error, is_conn = _send_via_brevo(
+            brevo_key, from_name, from_addr, to_email, nombre, subject,
+            render_credentials_email(nombre, usuario, codigo, pin, app_url))
+        if not ok:
+            print(f"❌ Error enviando a {to_email}: {error}")
+        return ok, error, is_conn
+
+    if not smtp_config.get("host"):
+        print("❌ SMTP no configurado")
+        return False, "Falta configurar el envío: define SMTP_HOST o BREVO_API_KEY", True
+
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = "🎁 Tus credenciales del Amigo Secreto"
+    msg["Subject"] = subject
     msg["From"]    = formataddr((from_name, from_addr))
     msg["To"]      = to_email
     msg["Reply-To"] = formataddr((from_name, from_addr))

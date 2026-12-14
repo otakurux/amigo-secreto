@@ -79,4 +79,6 @@ def get_smtp_config() -> dict:
         "from":     os.getenv("SMTP_FROM", "no-reply@amigosecreto.local").strip(),
         "use_tls":  env_bool("SMTP_USE_TLS", default=True),
         "enabled":  env_bool("EMAIL_ENABLED", default=False),
+        # Si está definida, se envía por la API HTTPS de Brevo (puerto 443) en vez de SMTP.
+        "brevo_api_key": os.getenv("BREVO_API_KEY", "").strip(),
     }
