@@ -49,6 +49,7 @@ def validar_csv(df: pd.DataFrame) -> None:
 # ─────────────────────────────────────────────
 def crear_esquema(con: psycopg.Connection) -> None:
     with con.cursor() as cur:
+        # 1) Tabla base
         cur.execute("""
         CREATE TABLE IF NOT EXISTS participantes (
           id             SERIAL PRIMARY KEY,
@@ -66,41 +67,36 @@ def crear_esquema(con: psycopg.Connection) -> None:
           pin_hash       TEXT NOT NULL,
           "timestamp"    TEXT,
           asignado_a     TEXT,
-          email_sent_at  TEXT
+          email_sent_at  TIMESTAMPTZ
         );
         """)
 
-        cur.execute("""
-        CREATE INDEX IF NOT EXISTS idx_participantes_usuario ON participantes(usuario);
-        """)
-        cur.execute("""
-        CREATE INDEX IF NOT EXISTS idx_participantes_codigo  ON participantes(codigo);
-        """)
+        # 2) Migración idempotente (TODAS las columnas)
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS whatsapp       TEXT;")
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS steam_usuario  TEXT;")
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS steam_perfil   TEXT;")
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS steam_wishlist TEXT;")
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS generos        TEXT;")
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS no_recibir     TEXT;")
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS ampliacion     TEXT;")
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS asignado_a     TEXT;")
+        cur.execute("ALTER TABLE participantes ADD COLUMN IF NOT EXISTS email_sent_at  TIMESTAMPTZ;")
 
+        # 3) Índices
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_participantes_usuario ON participantes(usuario);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_participantes_codigo  ON participantes(codigo);")
+
+        # 4) Metadatos del sorteo
         cur.execute("""
         CREATE TABLE IF NOT EXISTS sorteo_meta (
           id       INTEGER PRIMARY KEY CHECK (id = 1),
-          fecha    TEXT NOT NULL,
+          fecha    TIMESTAMPTZ NOT NULL,
           total    INTEGER NOT NULL,
           semilla  TEXT
         );
         """)
 
-        # Migración idempotente
-        cur.execute("""
-        DO $$
-        BEGIN
-          IF NOT EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_name='participantes' AND column_name='email_sent_at'
-          ) THEN
-            ALTER TABLE participantes ADD COLUMN email_sent_at TEXT;
-          END IF;
-        END
-        $$;
-        """)
-
-        # Vista admin (sin asignado_a, has_assignment como 0/1)
+        # 5) Vista (DROP + CREATE para evitar conflictos con versiones previas)
         cur.execute("DROP VIEW IF EXISTS admin_participants_view;")
         cur.execute("""
         CREATE VIEW admin_participants_view AS
@@ -109,7 +105,7 @@ def crear_esquema(con: psycopg.Connection) -> None:
             steam_usuario, steam_perfil, steam_wishlist,
             generos, no_recibir, ampliacion,
             email_sent_at,
-            (asignado_a IS NOT NULL)::int AS has_assignment
+            (asignado_a IS NOT NULL) AS has_assignment
         FROM participantes;
         """)
 
@@ -135,7 +131,7 @@ def cargar(con: psycopg.Connection, df: pd.DataFrame) -> None:
         cur.executemany(sql, rows)
         cur.execute("""
         INSERT INTO sorteo_meta (id, fecha, total)
-        VALUES (1, CURRENT_TIMESTAMP::text, %s)
+        VALUES (1, CURRENT_TIMESTAMP, %s)
         ON CONFLICT (id) DO UPDATE
         SET fecha = EXCLUDED.fecha, total = EXCLUDED.total
         """, (len(df),))
@@ -258,3 +254,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print("\n💾 Datos cargados en PostgreSQL")
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
