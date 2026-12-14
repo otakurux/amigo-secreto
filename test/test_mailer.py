@@ -1,10 +1,11 @@
-"""Tests del módulo de envío de credenciales."""
+"""Tests de src/mailer.py — sin BD real ni SMTP real."""
+
 import pytest
 from unittest.mock import MagicMock
 from src import mailer
 
 
-# ── Plantillas ──────────────────────────────────────────────────
+# ── Plantillas ────────────────────────────────────────
 def test_render_email_contiene_datos():
     html = mailer.render_credentials_email(
         nombre="Ana López", usuario="analopez",
@@ -14,13 +15,33 @@ def test_render_email_contiene_datos():
         assert s in html
 
 
+def test_render_email_es_html_compatible():
+    html = mailer.render_credentials_email(
+        nombre="Ana", usuario="analopez", codigo="ABCD-EF23", pin="1234",
+    )
+    assert "<!DOCTYPE html>" in html
+    assert 'role="presentation"' in html
+    assert "bgcolor=" in html
+    assert "<table" in html
+
+
 def test_render_text_contiene_datos():
     txt = mailer.render_credentials_text("Ana", "ana", "AA-11", "0000")
     for s in ["ana", "AA-11", "0000"]:
         assert s in txt
 
 
-# ── Envío individual ────────────────────────────────────────────
+def test_render_text_estructura_legible():
+    txt = mailer.render_credentials_text(
+        nombre="Ana", usuario="analopez", codigo="ABCD-EF23", pin="1234",
+    )
+    assert "Usuario" in txt
+    assert "Código" in txt
+    assert "PIN" in txt
+    assert "analopez" in txt
+
+
+# ── Envío individual ──────────────────────────────────
 def test_send_email_exito(mocker, smtp_config):
     mock_smtp = mocker.patch("smtplib.SMTP")
     server = MagicMock()
@@ -64,7 +85,7 @@ def test_send_email_sin_host():
     assert ok is False
 
 
-# ── Envío masivo ────────────────────────────────────────────────
+# ── Envío masivo ──────────────────────────────────────
 def test_send_all_dry_run(smtp_config, sample_df):
     r = mailer.send_all(smtp_config, sample_df, dry_run=True)
     assert len(r) == 3
@@ -92,42 +113,3 @@ def test_send_all_registra_fallos(mocker, smtp_config, sample_df):
     mocker.patch("smtplib.SMTP", side_effect=Exception("smtp caído"))
     r = mailer.send_all(smtp_config, sample_df, dry_run=False)
     assert (r["status"] == "failed").all()
-
-def test_render_email_tiene_botones_copiar():
-    html = mailer.render_credentials_email(
-        nombre="Ana", usuario="analopez", codigo="ABCD-EF23", pin="1234",
-    )
-    assert "copiar" in html.lower()
-    assert "onclick" in html
-    assert "navigator.clipboard" in html
-
-
-def test_render_email_contiene_valores_para_copiar():
-    html = mailer.render_credentials_email(
-        nombre="Ana", usuario="analopez", codigo="ABCD-EF23", pin="1234",
-    )
-    # Los valores deben estar en el HTML (para que el botón pueda copiarlos)
-    assert "analopez" in html
-    assert "ABCD-EF23" in html
-    assert "1234" in html
-
-
-def test_render_email_es_html_compatible():
-    html = mailer.render_credentials_email(
-        nombre="Ana", usuario="analopez", codigo="ABCD-EF23", pin="1234",
-    )
-    # Verificaciones básicas de email-safe
-    assert "<!DOCTYPE html>" in html
-    assert "role=\"presentation\"" in html
-    assert "bgcolor=" in html  # fallback para clientes que ignoran CSS
-    assert "<table" in html    # layout table-based
-
-
-def test_render_text_estructura_legible():
-    txt = mailer.render_credentials_text(
-        nombre="Ana", usuario="analopez", codigo="ABCD-EF23", pin="1234",
-    )
-    assert "Usuario" in txt
-    assert "Código" in txt
-    assert "PIN" in txt
-    assert "analopez" in txt

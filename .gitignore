@@ -218,3 +218,6 @@ coverage.xml
 test_*.csv
 debug-*.py
 scratch*.py
+
+# Artefactos accidentales de tests con SQLite
+/test_????????

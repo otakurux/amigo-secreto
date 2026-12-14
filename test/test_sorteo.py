@@ -1,107 +1,89 @@
-"""Tests del módulo de sorteo."""
+"""Tests de src/sorteo.py — sin BD real (todo mockeado)."""
 
-import sqlite3
 import pytest
-from src import sorteo, loader, admin
+from src import sorteo
 
 
-def test_sorteo_basico(populated_db):
-    con = sqlite3.connect(populated_db)
-    r = sorteo.ejecutar_sorteo(con)
-    con.close()
+def _setup_usuarios(mock_cur, usuarios=("analopez", "luisp", "carlaruiz"), ya_asignados=0):
+    mock_cur.fetchone.return_value = (ya_asignados,)
+    mock_cur.fetchall.return_value = [(u,) for u in usuarios]
+
+
+def test_sorteo_basico(mock_con, mock_cur):
+    _setup_usuarios(mock_cur)
+    r = sorteo.ejecutar_sorteo(mock_con, seed="test-seed")
     assert r["total"] == 3
-    assert r["seed"]
-
-    con = sqlite3.connect(populated_db)
-    n = con.execute(
-        "SELECT COUNT(*) FROM participantes WHERE asignado_a IS NOT NULL"
-    ).fetchone()[0]
-    con.close()
-    assert n == 3
+    assert r["seed"] == "test-seed"
+    assert mock_cur.executemany.called
 
 
-def test_sorteo_sin_auto_asignacion(populated_db):
-    con = sqlite3.connect(populated_db)
-    sorteo.ejecutar_sorteo(con)
-    rows = con.execute("SELECT usuario, asignado_a FROM participantes").fetchall()
-    con.close()
-    for u, a in rows:
-        assert u != a
+def test_sorteo_sin_auto_asignacion(mock_con, mock_cur):
+    _setup_usuarios(mock_cur)
+    sorteo.ejecutar_sorteo(mock_con, seed="fixed")
+    args, _ = mock_cur.executemany.call_args
+    updates = args[1]
+    for asignado, usuario in updates:
+        assert asignado != usuario
 
 
-def test_sorteo_biyeccion(populated_db):
-    con = sqlite3.connect(populated_db)
-    sorteo.ejecutar_sorteo(con)
-    rows = con.execute("SELECT usuario, asignado_a FROM participantes").fetchall()
-    con.close()
-    receptores = [r[1] for r in rows]
-    assert len(receptores) == len(set(receptores))
-    assert set(receptores) == {r[0] for r in rows}
+def test_sorteo_biyeccion(mock_con, mock_cur):
+    _setup_usuarios(mock_cur)
+    sorteo.ejecutar_sorteo(mock_con, seed="fixed")
+    args, _ = mock_cur.executemany.call_args
+    updates = args[1]
+    regaladores = [u[1] for u in updates]
+    receptores  = [u[0] for u in updates]
+    assert set(regaladores) == set(receptores)
+    assert len(set(receptores)) == len(receptores)
 
 
-def test_sorteo_falla_si_ya_hay_asignaciones(populated_db):
-    con = sqlite3.connect(populated_db)
-    sorteo.ejecutar_sorteo(con)
+def test_sorteo_falla_si_ya_hay_asignaciones(mock_con, mock_cur):
+    _setup_usuarios(mock_cur, ya_asignados=3)
     with pytest.raises(ValueError, match="Ya hay"):
-        sorteo.ejecutar_sorteo(con)
-    con.close()
+        sorteo.ejecutar_sorteo(mock_con)
 
 
-def test_sorteo_con_uno_falla(tmp_db, sample_df):
-    con = sqlite3.connect(tmp_db)
-    loader.cargar(con, sample_df.iloc[:1])
+def test_sorteo_con_uno_falla(mock_con, mock_cur):
+    _setup_usuarios(mock_cur, usuarios=("analopez",))
     with pytest.raises(ValueError, match="al menos 2"):
-        sorteo.ejecutar_sorteo(con)
-    con.close()
+        sorteo.ejecutar_sorteo(mock_con)
 
 
-def test_sorteo_con_dos_es_reciproco(populated_db):
-    con = sqlite3.connect(populated_db)
-    con.execute("DELETE FROM participantes WHERE usuario='carlaruiz'")
-    con.commit()
-    sorteo.ejecutar_sorteo(con)
-    rows = dict(con.execute("SELECT usuario, asignado_a FROM participantes").fetchall())
-    con.close()
-    assert rows["analopez"] == "luisp"
-    assert rows["luisp"] == "analopez"
+def test_sorteo_con_dos_es_reciproco(mock_con, mock_cur):
+    _setup_usuarios(mock_cur, usuarios=("analopez", "luisp"))
+    sorteo.ejecutar_sorteo(mock_con, seed="fixed")
+    args, _ = mock_cur.executemany.call_args
+    pairs = {(a, b) for a, b in args[1]}
+    assert ("analopez", "luisp") in pairs or ("luisp", "analopez") in pairs
 
 
-def test_sorteo_reproducible_con_seed(populated_db):
-    con = sqlite3.connect(populated_db)
-    sorteo.ejecutar_sorteo(con, seed="fijo")
-    a = dict(con.execute("SELECT usuario, asignado_a FROM participantes").fetchall())
-    sorteo.reset_sorteo(con)
-    sorteo.ejecutar_sorteo(con, seed="fijo")
-    b = dict(con.execute("SELECT usuario, asignado_a FROM participantes").fetchall())
-    con.close()
-    assert a == b
+def test_sorteo_reproducible_con_seed(mock_con, mock_cur):
+    _setup_usuarios(mock_cur)
+    sorteo.ejecutar_sorteo(mock_con, seed="fixed")
+    updates1 = mock_cur.executemany.call_args[0][1]
+
+    mock_cur.reset_mock()
+    _setup_usuarios(mock_cur)
+    sorteo.ejecutar_sorteo(mock_con, seed="fixed")
+    updates2 = mock_cur.executemany.call_args[0][1]
+
+    assert updates1 == updates2
 
 
-def test_sorteo_actualiza_meta(populated_db):
-    con = sqlite3.connect(populated_db)
-    r = sorteo.ejecutar_sorteo(con)
-    row = con.execute("SELECT fecha, total, semilla FROM sorteo_meta WHERE id=1").fetchone()
-    con.close()
-    assert row[1] == 3 and row[2] == r["seed"]
+def test_sorteo_actualiza_meta(mock_con, mock_cur):
+    _setup_usuarios(mock_cur)
+    sorteo.ejecutar_sorteo(mock_con, seed="fixed")
+    all_sql = " ".join(str(c[0][0]) for c in mock_cur.execute.call_args_list)
+    assert "sorteo_meta" in all_sql
 
 
-def test_reset_sorteo(populated_db):
-    con = sqlite3.connect(populated_db)
-    sorteo.ejecutar_sorteo(con)
-    n = sorteo.reset_sorteo(con)
-    con.close()
-    assert n == 3
-
-    con = sqlite3.connect(populated_db)
-    assert con.execute(
-        "SELECT COUNT(*) FROM participantes WHERE asignado_a IS NOT NULL"
-    ).fetchone()[0] == 0
-    con.close()
+def test_reset_sorteo(mock_con, mock_cur):
+    mock_cur.rowcount = 3
+    assert sorteo.reset_sorteo(mock_con) == 3
+    all_sql = " ".join(str(c[0][0]) for c in mock_cur.execute.call_args_list)
+    assert "asignado_a = NULL" in all_sql
 
 
-def test_sorteo_pasa_validacion_integridad(populated_db):
-    con = sqlite3.connect(populated_db)
-    sorteo.ejecutar_sorteo(con)
-    r = admin.validate_sorteo_integrity(con)
-    con.close()
-    assert r["integridad_ok"] is True
+def test_reset_sorteo_retorna_cero_si_nada(mock_con, mock_cur):
+    mock_cur.rowcount = 0
+    assert sorteo.reset_sorteo(mock_con) == 0

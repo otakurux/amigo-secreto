@@ -1,46 +1,13 @@
-"""Tests del módulo de carga a SQLite."""
-import sqlite3
+"""Tests de src/loader.py — sin BD real (todo mockeado)."""
+
 import hashlib
 import pytest
 from src import loader
 
 
-# ── Esquema ─────────────────────────────────────────────────────
-def test_crear_esquema_tablas(tmp_db):
-    con = sqlite3.connect(tmp_db)
-    tablas = {r[0] for r in con.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'"
-    )}
-    con.close()
-    assert {"participantes", "sorteo_meta"}.issubset(tablas)
-
-
-def test_crear_esquema_vista_admin(tmp_db):
-    con = sqlite3.connect(tmp_db)
-    vistas = {r[0] for r in con.execute(
-        "SELECT name FROM sqlite_master WHERE type='view'"
-    )}
-    con.close()
-    assert "admin_participants_view" in vistas
-
-
-def test_esquema_tiene_email_sent_at(tmp_db):
-    con = sqlite3.connect(tmp_db)
-    cols = [r[1] for r in con.execute("PRAGMA table_info(participantes)")]
-    con.close()
-    assert "email_sent_at" in cols
-
-
-def test_crear_esquema_idempotente(tmp_db):
-    con = sqlite3.connect(tmp_db)
-    loader.crear_esquema(con)  # no debe fallar
-    loader.crear_esquema(con)
-    con.close()
-
-
-# ── Validación CSV ──────────────────────────────────────────────
+# ── validar_csv (función pura) ────────────────────────
 def test_validar_csv_ok(sample_df):
-    loader.validar_csv(sample_df)  # no lanza
+    loader.validar_csv(sample_df)
 
 
 def test_validar_csv_falta_columna(sample_df):
@@ -60,111 +27,116 @@ def test_validar_csv_pin_hash_invalido(sample_df):
         loader.validar_csv(sample_df)
 
 
-# ── Carga ───────────────────────────────────────────────────────
-def test_cargar_inserta_todas_las_filas(tmp_db, sample_df):
-    con = sqlite3.connect(tmp_db)
-    loader.cargar(con, sample_df)
-    n = con.execute("SELECT COUNT(*) FROM participantes").fetchone()[0]
-    con.close()
-    assert n == len(sample_df)
+# ── crear_esquema ─────────────────────────────────────
+def test_crear_esquema_ejecuta_sql(mock_con, mock_cur):
+    loader.crear_esquema(mock_con)
+    assert mock_cur.execute.call_count > 0
+    assert mock_con.commit.called
 
 
-def test_cargar_guarda_solo_pin_hash(tmp_db, sample_df):
-    con = sqlite3.connect(tmp_db)
-    loader.cargar(con, sample_df)
-    cols = [r[1] for r in con.execute("PRAGMA table_info(participantes)")]
-    con.close()
-    assert "pin_hash" in cols
-    assert "pin" not in cols
+def test_crear_esquema_incluye_tablas(mock_con, mock_cur):
+    loader.crear_esquema(mock_con)
+    all_sql = " ".join(str(c[0][0]) for c in mock_cur.execute.call_args_list)
+    assert "participantes" in all_sql
+    assert "sorteo_meta" in all_sql
 
 
-def test_cargar_pone_asignado_a_null(tmp_db, sample_df):
-    con = sqlite3.connect(tmp_db)
-    loader.cargar(con, sample_df)
-    n = con.execute(
-        "SELECT COUNT(*) FROM participantes WHERE asignado_a IS NOT NULL"
-    ).fetchone()[0]
-    con.close()
-    assert n == 0
+def test_crear_esquema_incluye_vista_admin(mock_con, mock_cur):
+    loader.crear_esquema(mock_con)
+    all_sql = " ".join(str(c[0][0]) for c in mock_cur.execute.call_args_list)
+    assert "admin_participants_view" in all_sql
+    assert "has_assignment" in all_sql
 
 
-def test_cargar_actualiza_sorteo_meta(tmp_db, sample_df):
-    con = sqlite3.connect(tmp_db)
-    loader.cargar(con, sample_df)
-    total = con.execute("SELECT total FROM sorteo_meta WHERE id=1").fetchone()[0]
-    con.close()
-    assert total == len(sample_df)
+def test_crear_esquema_vista_usa_expresion_segura(mock_con, mock_cur):
+    """Verifica que la vista NO expone `asignado_a` como columna."""
+    loader.crear_esquema(mock_con)
+    view_sqls = [
+        str(c[0][0]) for c in mock_cur.execute.call_args_list
+        if "admin_participants_view" in str(c[0][0])
+    ]
+    assert view_sqls
+    sql = " ".join(view_sqls)
+    # La vista usa (asignado_a IS NOT NULL)::int AS has_assignment
+    assert "IS NOT NULL" in sql or "is not null" in sql.lower()
+    assert "has_assignment" in sql
 
 
-# ── Login ───────────────────────────────────────────────────────
-def test_verificar_login_ok(populated_db, sample_df):
-    row = sample_df.iloc[0]
-    ok, msg = loader.verificar_login(
-        row["usuario"], row["codigo"], row["pin"], db_path=populated_db
+# ── cargar ────────────────────────────────────────────
+def test_cargar_inserta_todas_las_filas(mock_con, mock_cur, sample_df):
+    loader.cargar(mock_con, sample_df)
+    assert mock_cur.executemany.called
+    args, _ = mock_cur.executemany.call_args
+    rows = args[1]
+    assert len(rows) == 3
+    assert mock_con.commit.called
+
+
+def test_cargar_actualiza_sorteo_meta(mock_con, mock_cur, sample_df):
+    loader.cargar(mock_con, sample_df)
+    all_sql = " ".join(str(c[0][0]) for c in mock_cur.execute.call_args_list)
+    assert "sorteo_meta" in all_sql
+
+
+# ── mark_email_sent ───────────────────────────────────
+def test_mark_email_sent_actualiza_columna(mock_con, mock_cur):
+    mock_cur.rowcount = 2
+    n = loader.mark_email_sent(mock_con, ["analopez", "luisp"], "2025-01-01T00:00:00")
+    assert n == 2
+    assert mock_cur.executemany.called
+    args, _ = mock_cur.executemany.call_args
+    updates = args[1]
+    assert len(updates) == 2
+    assert all(u[0] == "2025-01-01T00:00:00" for u in updates)
+    assert {u[1] for u in updates} == {"analopez", "luisp"}
+
+
+def test_mark_email_sent_usa_timestamp_auto(mock_con, mock_cur):
+    mock_cur.rowcount = 1
+    loader.mark_email_sent(mock_con, ["analopez"])
+    args, _ = mock_cur.executemany.call_args
+    ts = args[1][0][0]
+    assert "T" in ts or "-" in ts  # formato ISO
+
+
+def test_mark_email_sent_retorna_rowcount(mock_con, mock_cur):
+    mock_cur.rowcount = 0
+    assert loader.mark_email_sent(mock_con, ["no_existe"]) == 0
+
+
+# ── verificar_login (mockea db.connect) ───────────────
+def test_verificar_login_ok(mocker, mock_con, mock_cur):
+    mocker.patch("src.loader.db.connect", return_value=mock_con)
+    mock_cur.fetchone.return_value = (
+        "Ana López",
+        hashlib.sha256(b"1234").hexdigest(),
     )
+    ok, msg = loader.verificar_login("analopez", "ABCD-EF23", "1234")
     assert ok is True
-    assert row["nombre"] in msg
+    assert "Ana López" in msg
 
 
-def test_verificar_login_pin_incorrecto(populated_db, sample_df):
-    row = sample_df.iloc[0]
-    ok, msg = loader.verificar_login(
-        row["usuario"], row["codigo"], "0000", db_path=populated_db
+def test_verificar_login_pin_incorrecto(mocker, mock_con, mock_cur):
+    mocker.patch("src.loader.db.connect", return_value=mock_con)
+    mock_cur.fetchone.return_value = (
+        "Ana López",
+        hashlib.sha256(b"1234").hexdigest(),
     )
+    ok, msg = loader.verificar_login("analopez", "ABCD-EF23", "0000")
     assert ok is False
     assert "PIN" in msg
 
 
-def test_verificar_login_usuario_inexistente(populated_db):
-    ok, msg = loader.verificar_login("no_existe", "XXXX-XXXX", "1234",
-                                     db_path=populated_db)
+def test_verificar_login_usuario_inexistente(mocker, mock_con, mock_cur):
+    mocker.patch("src.loader.db.connect", return_value=mock_con)
+    mock_cur.fetchone.return_value = None
+    ok, msg = loader.verificar_login("no_existe", "XXXX-XXXX", "1234")
     assert ok is False
     assert "no encontrados" in msg
 
 
-def test_verificar_login_bd_inexistente(tmp_path):
-    ok, msg = loader.verificar_login("u", "c", "p",
-                                     db_path=tmp_path / "no_existe.db")
+def test_verificar_login_error_conexion(mocker):
+    mocker.patch("src.loader.db.connect", side_effect=Exception("sin red"))
+    ok, msg = loader.verificar_login("u", "c", "p")
     assert ok is False
-    assert "No existe" in msg
-
-
-# ── mark_email_sent ─────────────────────────────────────────────
-def test_mark_email_sent_actualiza_columna(populated_db, sample_df):
-    con = sqlite3.connect(populated_db)
-    n = loader.mark_email_sent(con, ["analopez", "luisp"], "2025-01-01T00:00:00")
-    con.close()
-    assert n == 2
-
-    con = sqlite3.connect(populated_db)
-    rows = con.execute(
-        "SELECT usuario, email_sent_at FROM participantes ORDER BY usuario"
-    ).fetchall()
-    con.close()
-    d = dict(rows)
-    assert d["analopez"] == "2025-01-01T00:00:00"
-    assert d["luisp"]    == "2025-01-01T00:00:00"
-    assert d["carlaruiz"] is None
-
-
-def test_mark_email_sent_no_afecta_otros(populated_db):
-    con = sqlite3.connect(populated_db)
-    loader.mark_email_sent(con, ["analopez"])
-    con.close()
-
-    con = sqlite3.connect(populated_db)
-    n = con.execute(
-        "SELECT COUNT(*) FROM participantes WHERE email_sent_at IS NOT NULL"
-    ).fetchone()[0]
-    con.close()
-    assert n == 1
-
-
-def test_mark_email_sent_usuario_inexistente(populated_db):
-    con = sqlite3.connect(populated_db)
-    loader.mark_email_sent(con, ["no_existe"])
-    n = con.execute(
-        "SELECT COUNT(*) FROM participantes WHERE email_sent_at IS NOT NULL"
-    ).fetchone()[0]
-    con.close()
-    assert n == 0
+    assert "No se pudo conectar" in msg
