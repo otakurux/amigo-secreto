@@ -25,6 +25,17 @@ services:
         value: /tmp/data          # Los CSVs son temporales; la BD es lo importante
       - key: JWT_SECRET
         generateValue: true
+      # Clave Fernet (44 chars). Generar con:
+      #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+      # NO usar generateValue (base64 estándar no es válido para Fernet) y NO cambiarla
+      # después de cargar datos: los PINs cifrados dejarían de poder descifrarse.
+      - key: PIN_ENCRYPTION_KEY
+        sync: false
+      # ID de la hoja de Google Sheets con las respuestas del formulario
+      - key: FILE_ID
+        sync: false
+      - key: EXPORT_FORMAT
+        value: xlsx
       - key: ADMIN_TOKEN
         sync: false
       - key: EMAIL_ENABLED

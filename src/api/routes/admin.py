@@ -1,7 +1,13 @@
 """Endpoints del panel admin — protegidos y sin `asignado_a`."""
 
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from src import admin, sorteo as sorteo_mod, mailer, loader, config
@@ -25,6 +31,44 @@ def stats(con=Depends(get_db)):
 @router.get("/participants")
 def participants(con=Depends(get_db)):
     return admin.list_participants_summary(con)
+
+
+# ── Alta de participantes (rutas específicas ANTES de /{usuario}) ──
+class ParticipantIn(BaseModel):
+    usuario: str
+    nombre: str
+    email: str
+    whatsapp: str | None = None
+    steam_usuario: str | None = None
+    steam_perfil: str | None = None
+    steam_wishlist: str | None = None
+    generos: str | None = None
+    no_recibir: str | None = None
+    ampliacion: str | None = None
+
+
+class ParticipantsBulkIn(BaseModel):
+    participantes: list[ParticipantIn]
+
+
+@router.post("/participants/upload")
+def upload_participants(payload: ParticipantsBulkIn, con=Depends(get_db)):
+    rows = [p.model_dump() for p in payload.participantes]
+    return admin.add_participants(con, rows)
+
+
+@router.post("/participants/upload-csv")
+async def upload_participants_csv(file: UploadFile = File(...), con=Depends(get_db)):
+    raw = await file.read()
+    try:
+        # utf-8-sig: Excel guarda los CSV con BOM y rompería el 1er encabezado
+        content = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(400, "El CSV debe estar codificado en UTF-8")
+    rows = admin.parse_csv(content)
+    if not rows:
+        raise HTTPException(400, "CSV vacío o sin encabezados válidos")
+    return admin.add_participants(con, rows)
 
 
 @router.get("/participants/{usuario}")
@@ -195,3 +239,71 @@ def get_credentials(usuario: str, con=Depends(get_db)):
         "codigo":  codigo,
         "pin":     pin,
     }
+
+
+# ── Procesamiento / carga de datos (wrappers .py) ────
+_data_lock = threading.Lock()   # evita dos ejecuciones simultáneas (doble clic)
+
+
+def _find_project_root() -> Path:
+    """Sube desde este archivo hasta encontrar data-load.py / data-processing.py."""
+    current = Path(__file__).resolve().parent
+    for _ in range(6):
+        if (current / "data-load.py").exists() or (current / "data-processing.py").exists():
+            return current
+        current = current.parent
+    return Path(__file__).resolve().parents[3]
+
+
+def _run_script(script_name: str, args: list[str] | None = None, timeout: int = 300) -> dict:
+    project_root = _find_project_root()
+    script_path = project_root / script_name
+    if not script_path.exists():
+        raise HTTPException(500, f"No existe {script_name} en {project_root}")
+
+    if not _data_lock.acquire(blocking=False):
+        raise HTTPException(409, "Ya hay un proceso de datos en ejecución. Espera a que termine.")
+
+    # UTF-8 forzado: los scripts imprimen emojis y en Render el locale puede ser ASCII
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    try:
+        result = subprocess.run(
+            [sys.executable, str(script_path), *(args or [])],
+            cwd=str(project_root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, f"{script_name} excedió el timeout de {timeout}s")
+    except Exception as e:
+        raise HTTPException(500, f"Error ejecutando {script_name}: {e}")
+    finally:
+        _data_lock.release()
+
+    return {
+        "ok": result.returncode == 0,
+        "returncode": result.returncode,
+        "stdout": result.stdout[-8000:],
+        "stderr": result.stderr[-8000:],
+    }
+
+
+class LoadDataRequest(BaseModel):
+    recreate: bool = False
+
+
+@router.post("/data/process")
+def run_data_processing():
+    """Ejecuta data-processing.py (Excel → CSV con credenciales)."""
+    return _run_script("data-processing.py", timeout=300)
+
+
+@router.post("/data/load")
+def run_data_load(body: LoadDataRequest | None = None):
+    """Ejecuta data-load.py (CSV → PostgreSQL). `recreate` borra y recrea las tablas."""
+    args = ["--recreate"] if (body and body.recreate) else []
+    return _run_script("data-load.py", args=args, timeout=300)

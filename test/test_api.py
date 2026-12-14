@@ -237,3 +237,94 @@ def test_send_email_one_usa_pin_de_bd(client, mock_cur):
                     json={"mode": "one", "usuario": "analopez", "dry_run": True})
     assert r.status_code == 200
     assert r.json()["sent"] == 1
+
+# ── Procesar / Cargar desde el panel (regresión: daba "Not Found") ──
+def test_data_endpoints_requieren_admin(client):
+    assert client.post("/api/admin/data/process").status_code == 401
+    assert client.post("/api/admin/data/load", json={"recreate": False}).status_code == 401
+
+
+def test_data_process_ejecuta_data_processing(client, monkeypatch):
+    from src.api.routes import admin as admin_routes
+    llamadas = []
+    monkeypatch.setattr(admin_routes, "_run_script",
+                        lambda name, args=None, timeout=300:
+                        llamadas.append((name, args)) or {"ok": True, "returncode": 0,
+                                                          "stdout": "", "stderr": ""})
+    r = client.post("/api/admin/data/process", headers=_admin_headers(client))
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert llamadas == [("data-processing.py", None)]
+
+
+@pytest.mark.parametrize("recreate, esperado", [(False, []), (True, ["--recreate"])])
+def test_data_load_pasa_flag_recreate(client, monkeypatch, recreate, esperado):
+    from src.api.routes import admin as admin_routes
+    llamadas = []
+    monkeypatch.setattr(admin_routes, "_run_script",
+                        lambda name, args=None, timeout=300:
+                        llamadas.append((name, args)) or {"ok": True, "returncode": 0,
+                                                          "stdout": "", "stderr": ""})
+    r = client.post("/api/admin/data/load", json={"recreate": recreate},
+                    headers=_admin_headers(client))
+    assert r.status_code == 200
+    assert llamadas == [("data-load.py", esperado)]
+
+
+def test_data_load_sin_body_equivale_a_no_recrear(client, monkeypatch):
+    from src.api.routes import admin as admin_routes
+    llamadas = []
+    monkeypatch.setattr(admin_routes, "_run_script",
+                        lambda name, args=None, timeout=300:
+                        llamadas.append(args) or {"ok": True, "returncode": 0,
+                                                  "stdout": "", "stderr": ""})
+    client.post("/api/admin/data/load", headers=_admin_headers(client))
+    assert llamadas == [[]]
+
+
+def test_run_script_rechaza_ejecucion_simultanea(client):
+    from src.api.routes import admin as admin_routes
+    with admin_routes._data_lock:           # simula un proceso en curso
+        r = client.post("/api/admin/data/process", headers=_admin_headers(client))
+    assert r.status_code == 409
+
+
+def test_run_script_devuelve_stdout_y_codigo(monkeypatch):
+    """Ejecuta un script real (data-processing.py sin FILE_ID) y verifica el formato."""
+    from src.api.routes import admin as admin_routes
+    monkeypatch.delenv("FILE_ID", raising=False)
+    monkeypatch.setenv("DATA_DIR", "/tmp/_tests_no_data")
+    res = admin_routes._run_script("data-processing.py", timeout=60)
+    assert set(res) == {"ok", "returncode", "stdout", "stderr"}
+    assert res["ok"] is False and res["returncode"] == 1
+    assert "FILE_ID" in res["stdout"] + res["stderr"]
+
+
+# ── Alta de participantes ─────────────────────────────
+def test_upload_csv_acepta_bom_de_excel(client, monkeypatch):
+    from src import admin as admin_mod
+    capturado = {}
+    monkeypatch.setattr(admin_mod, "add_participants",
+                        lambda con, rows: capturado.setdefault("rows", rows)
+                        and {"insertados": len(rows), "omitidos": 0})
+    csv = ("\ufeffusuario,nombre,email\nana,Ana,ana@x.com\n").encode("utf-8")
+    r = client.post("/api/admin/participants/upload-csv",
+                    headers=_admin_headers(client),
+                    files={"file": ("p.csv", csv, "text/csv")})
+    assert r.status_code == 200
+    assert capturado["rows"][0]["usuario"] == "ana"   # sin BOM pegado al encabezado
+
+
+def test_upload_csv_vacio_da_400(client):
+    r = client.post("/api/admin/participants/upload-csv",
+                    headers=_admin_headers(client),
+                    files={"file": ("p.csv", b"usuario,nombre,email\n", "text/csv")})
+    assert r.status_code == 400
+
+
+def test_upload_json_inserta(client, monkeypatch):
+    from src import admin as admin_mod
+    monkeypatch.setattr(admin_mod, "add_participants",
+                        lambda con, rows: {"insertados": len(rows), "omitidos": 0})
+    r = client.post("/api/admin/participants/upload", headers=_admin_headers(client),
+                    json={"participantes": [{"usuario": "a", "nombre": "A", "email": "a@x.com"}]})
+    assert r.json() == {"insertados": 1, "omitidos": 0}

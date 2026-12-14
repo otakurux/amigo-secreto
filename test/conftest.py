@@ -16,6 +16,13 @@ PIN_5678_HASH = hashlib.sha256(b"5678").hexdigest()
 PIN_9012_HASH = hashlib.sha256(b"9012").hexdigest()
 
 
+@pytest.fixture(autouse=True)
+def _pin_key(monkeypatch):
+    """Clave Fernet válida: loader/admin cifran el PIN al insertar."""
+    monkeypatch.setenv("PIN_ENCRYPTION_KEY",
+                       "9NacOSCnT6hF90Gda_OjLp-DI9bYYPvCNAEv1qjT-_I=")
+
+
 @pytest.fixture
 def sample_df() -> pd.DataFrame:
     return pd.DataFrame({

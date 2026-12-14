@@ -1,20 +1,21 @@
-"""src/loader.py — Carga CSV a PostgreSQL."""
+"""src/loader.py — Carga CSV a PostgreSQL con PIN cifrado."""
 
-import sys
-import hashlib
 import argparse
+import hashlib
 from datetime import datetime, timezone
 
 import pandas as pd
 import psycopg
 
 from src import config, db
+from src.crypto import encrypt_pin
 
-COLUMNAS_REQUERIDAS = ["usuario", "nombre", "email", "codigo", "pin_hash"]
+
+COLUMNAS_REQUERIDAS = ["usuario", "nombre", "email", "codigo", "pin_hash", "pin"]
 COLUMNAS_INSERT = [
     "usuario", "nombre", "email", "whatsapp", "steam_usuario",
     "steam_perfil", "steam_wishlist", "generos", "no_recibir",
-    "ampliacion", "codigo", "pin_hash", "timestamp",
+    "ampliacion", "codigo", "pin_hash", "timestamp", "pin_encrypted",
 ]
 
 
@@ -57,6 +58,7 @@ def crear_esquema(con: psycopg.Connection) -> None:
           ampliacion     TEXT,
           codigo         TEXT UNIQUE NOT NULL,
           pin_hash       TEXT NOT NULL,
+          pin_encrypted  TEXT,
           "timestamp"    TEXT,
           asignado_a     TEXT,
           email_sent_at  TEXT
@@ -75,7 +77,6 @@ def crear_esquema(con: psycopg.Connection) -> None:
         );
         """)
 
-        # Migración idempotente para email_sent_at
         cur.execute("""
         DO $$
         BEGIN
@@ -85,11 +86,17 @@ def crear_esquema(con: psycopg.Connection) -> None:
           ) THEN
             ALTER TABLE participantes ADD COLUMN email_sent_at TEXT;
           END IF;
+
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name='participantes' AND column_name='pin_encrypted'
+          ) THEN
+            ALTER TABLE participantes ADD COLUMN pin_encrypted TEXT;
+          END IF;
         END
         $$;
         """)
 
-        # Vista admin
         cur.execute("DROP VIEW IF EXISTS admin_participants_view;")
         cur.execute("""
         CREATE VIEW admin_participants_view AS
@@ -108,8 +115,13 @@ def crear_esquema(con: psycopg.Connection) -> None:
 def cargar(con: psycopg.Connection, df: pd.DataFrame) -> None:
     df = df.copy()
     for c in COLUMNAS_INSERT:
-        if c not in df.columns:
+        if c not in df.columns and c != "pin_encrypted":
             df[c] = ""
+
+    if "pin" not in df.columns:
+        raise ValueError("El CSV debe incluir la columna 'pin' (necesaria para cifrarla).")
+
+    df["pin_encrypted"] = df["pin"].astype(str).apply(encrypt_pin)
 
     placeholders = ",".join(["%s"] * len(COLUMNAS_INSERT))
     cols = ",".join(f'"{c}"' if c == "timestamp" else c for c in COLUMNAS_INSERT)
@@ -121,56 +133,27 @@ def cargar(con: psycopg.Connection, df: pd.DataFrame) -> None:
         cur.executemany(sql, rows)
         cur.execute("""
         INSERT INTO sorteo_meta (id, fecha, total)
-        VALUES (1, CURRENT_TIMESTAMP::text, %s)
+        VALUES (1, CURRENT_TIMESTAMP, %s)
         ON CONFLICT (id) DO UPDATE
         SET fecha = EXCLUDED.fecha, total = EXCLUDED.total
         """, (len(df),))
     con.commit()
-    print(f"✅ {len(df)} participantes cargados en la base de datos.")
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--recreate", action="store_true", help="Borrar tabla participantes y recrearla")
-    parser.add_argument("--verify", nargs=3, metavar=("USUARIO", "CODIGO", "PIN"))
-    args = parser.parse_args(argv)
-
-    if args.verify:
-        ok, msg = verificar_login(*args.verify)
-        print(("✅ " if ok else "❌ ") + msg)
-        return 0 if ok else 1
-
-    if not config.CSV_PARTICIPANTES.exists():
-        print(f"❌ No existe {config.CSV_PARTICIPANTES}. Corre data-processing.py primero.")
-        return 1
-
-    df = pd.read_csv(config.CSV_PARTICIPANTES, dtype=str).fillna("")
-    try:
-        validar_csv(df)
-    except ValueError as e:
-        print(f"❌ {e}")
-        return 1
-    print(f"✅ CSV válido: {len(df)} participantes")
-
-    con = db.connect()
-    try:
-        if args.recreate:
-            with con.cursor() as cur:
-                # Borrado en cascada para asegurar que no queden datos
-                cur.execute("DROP VIEW IF EXISTS admin_participants_view")
-                cur.execute("DROP TABLE IF EXISTS participantes CASCADE")
-                cur.execute("DROP TABLE IF EXISTS sorteo_meta CASCADE")
-            con.commit()
-            print("🗑️  Tablas anteriores eliminadas (incluyendo asignaciones).")
-
-        crear_esquema(con)
-        cargar(con, df)
-        resumen(con)
-    finally:
-        con.close()
-
-    print("\n💾 Datos cargados en PostgreSQL (asegúrate de que DATABASE_URL apunta a la BD correcta).")
-    return 0
+def mark_email_sent(
+    con: psycopg.Connection,
+    usuarios: list[str],
+    timestamp: str | None = None,
+) -> int:
+    ts = timestamp or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with con.cursor() as cur:
+        cur.executemany(
+            "UPDATE participantes SET email_sent_at = %s WHERE usuario = %s",
+            [(ts, u) for u in usuarios],
+        )
+        affected = cur.rowcount
+    con.commit()
+    return affected
 
 
 def resumen(con: psycopg.Connection) -> None:
@@ -181,10 +164,21 @@ def resumen(con: psycopg.Connection) -> None:
         sin_asignar = cur.fetchone()[0]
         cur.execute("SELECT COUNT(*) FROM participantes WHERE email_sent_at IS NULL")
         sin_email = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM participantes WHERE pin_encrypted IS NOT NULL AND pin_encrypted != ''")
+        con_pin = cur.fetchone()[0]
 
         print(f"\n📊 Total en BD          : {total}")
-        print(f"📊 Pendientes sorteo    : {sin_asignar} (asignado_a IS NULL)")
+        print(f"📊 Pendientes sorteo    : {sin_asignar}")
         print(f"📊 Pendientes de email  : {sin_email}")
+        print(f"📊 Con PIN cifrado      : {con_pin}")
+
+        cur.execute("""
+            SELECT usuario, nombre, codigo, pin_hash
+            FROM participantes ORDER BY usuario LIMIT 3
+        """)
+        print("\nPrimeras 3 filas (usuario | nombre | codigo | pin_hash[:12]…):")
+        for u, n, c, h in cur.fetchall():
+            print(f"  · {u:22s} | {n:30s} | {c:9s} | {h[:12]}…")
 
 
 def verificar_login(usuario: str, codigo: str, pin: str) -> tuple[bool, str]:
@@ -209,3 +203,56 @@ def verificar_login(usuario: str, codigo: str, pin: str) -> tuple[bool, str]:
     if hashlib.sha256(pin.encode()).hexdigest() != row[1]:
         return False, "PIN incorrecto"
     return True, f"Login OK → {row[0]}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--recreate", action="store_true",
+                        help="Borrar tabla participantes y recrearla")
+    parser.add_argument("--verify", nargs=3, metavar=("USUARIO", "CODIGO", "PIN"))
+    args = parser.parse_args(argv)
+
+    if args.verify:
+        ok, msg = verificar_login(*args.verify)
+        print(("✅ " if ok else "❌ ") + msg)
+        return 0 if ok else 1
+
+    if not config.CSV_PARTICIPANTES.exists():
+        print(f"❌ No existe {config.CSV_PARTICIPANTES}. Corre data-processing.py primero.")
+        return 1
+
+    df = pd.read_csv(config.CSV_PARTICIPANTES, dtype=str).fillna("")
+    try:
+        validar_csv(df)
+    except ValueError as e:
+        print(f"❌ {e}")
+        return 1
+    print(f"✅ CSV válido: {len(df)} participantes")
+
+    con = db.connect()
+    try:
+        if args.recreate:
+            with con.cursor() as cur:
+                cur.execute("DROP VIEW IF EXISTS admin_participants_view")
+                cur.execute("DROP TABLE IF EXISTS participantes CASCADE")
+                cur.execute("DROP TABLE IF EXISTS sorteo_meta CASCADE")
+            con.commit()
+            print("🗑️  Tablas anteriores eliminadas")
+
+        crear_esquema(con)
+        try:
+            cargar(con, df)
+        except psycopg.errors.UniqueViolation as e:
+            con.rollback()
+            detalle = (e.diag.message_detail or "").strip()
+            print("❌ La tabla ya contiene participantes con esos datos "
+                  f"({detalle}).")
+            print("   Si quieres reemplazarlos usa 'Recrear y cargar' "
+                  "(--recreate). OJO: borra también el sorteo hecho.")
+            return 1
+        resumen(con)
+    finally:
+        con.close()
+
+    print("\n💾 Datos cargados en PostgreSQL (PIN cifrado con Fernet)")
+    return 0

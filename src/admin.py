@@ -1,9 +1,21 @@
 """src/admin.py — Panel de administración (sin `asignado_a`)."""
 
+import csv
 import hmac
+import io
+
 import psycopg
 from psycopg.rows import dict_row
+
 from src import config
+from src.crypto import encrypt_pin
+from src.processor import generar_codigo, generar_pin, hash_pin
+
+_PARTICIPANT_FIELDS = (
+    "usuario", "nombre", "email", "whatsapp",
+    "steam_usuario", "steam_perfil", "steam_wishlist",
+    "generos", "no_recibir", "ampliacion",
+)
 
 
 def verify_admin_token(token: str) -> bool:
@@ -96,3 +108,62 @@ def validate_sorteo_integrity(con: psycopg.Connection) -> dict:
         "checks": checks,
         "integridad_ok": all(checks.values()),
     }
+
+
+def add_participants(con: psycopg.Connection, rows: list[dict]) -> dict:
+    """
+    Inserta participantes generándoles código y PIN (columnas NOT NULL).
+    Cada fila va en su propio savepoint: un duplicado no revierte las demás.
+    Devuelve {"insertados": n, "omitidos": n}.
+    """
+    inserted, skipped = 0, 0
+
+    for r in rows:
+        usuario = (r.get("usuario") or "").strip()
+        nombre = (r.get("nombre") or "").strip()
+        email = (r.get("email") or "").strip()
+        if not usuario or not nombre or not email:
+            skipped += 1
+            continue
+
+        extras = [(r.get(k) or "").strip() or None for k in _PARTICIPANT_FIELDS[3:]]
+
+        for _ in range(5):  # reintenta solo si el *código* aleatorio choca
+            pin = generar_pin()
+            try:
+                with con.transaction():
+                    with con.cursor() as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO participantes
+                                (usuario, nombre, email, whatsapp,
+                                 steam_usuario, steam_perfil, steam_wishlist,
+                                 generos, no_recibir, ampliacion,
+                                 codigo, pin_hash, pin_encrypted)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                            """,
+                            (usuario, nombre, email, *extras,
+                             generar_codigo(), hash_pin(pin), encrypt_pin(pin)),
+                        )
+                inserted += 1
+                break
+            except psycopg.errors.UniqueViolation as e:
+                constraint = (getattr(e.diag, "constraint_name", "") or "")
+                if "codigo" in constraint:
+                    continue          # colisión de código: se genera otro
+                skipped += 1          # usuario o email ya existen
+                break
+        else:
+            skipped += 1
+
+    con.commit()
+    return {"insertados": inserted, "omitidos": skipped}
+
+
+def parse_csv(text: str) -> list[dict]:
+    """Parsea un CSV con los encabezados de _PARTICIPANT_FIELDS."""
+    reader = csv.DictReader(io.StringIO(text))
+    return [
+        {k: (row.get(k) or "").strip() for k in _PARTICIPANT_FIELDS}
+        for row in reader
+    ]

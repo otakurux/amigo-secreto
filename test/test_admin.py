@@ -197,3 +197,26 @@ def test_integridad_no_revela_pares(mock_con, mock_cur):
     assert "analopez" not in flat
     assert "luisp" not in flat
     assert "carlaruiz" not in flat
+
+# ── add_participants / parse_csv ──────────────────────
+def test_parse_csv_ignora_columnas_extra_y_recorta():
+    from src import admin as admin_mod
+    rows = admin_mod.parse_csv("usuario,nombre,email,otra\n  ana , Ana ,ana@x.com,zzz\n")
+    assert rows[0]["usuario"] == "ana" and rows[0]["nombre"] == "Ana"
+    assert "otra" not in rows[0]
+
+
+def test_add_participants_omite_incompletos_e_inserta_con_credenciales(mock_con, mock_cur):
+    from src import admin as admin_mod
+    res = admin_mod.add_participants(mock_con, [
+        {"usuario": "ana", "nombre": "Ana", "email": "ana@x.com"},
+        {"usuario": "", "nombre": "Sin usuario", "email": "s@x.com"},
+        {"usuario": "luis", "nombre": "Luis", "email": ""},
+    ])
+    assert res == {"insertados": 1, "omitidos": 2}
+    params = mock_cur.execute.call_args[0][1]
+    codigo, pin_hash, pin_enc = params[-3:]
+    assert len(codigo) == 9 and codigo[4] == "-"       # formato XXXX-XXXX
+    assert len(pin_hash) == 64                         # sha256 hex
+    assert pin_enc.startswith("gAAAAA")                # token Fernet
+    assert mock_con.commit.called
