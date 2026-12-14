@@ -89,6 +89,42 @@
         </p>
       </section>
 
+      <!-- ✅ NUEVA SECCIÓN: Cargar participantes -->
+      <section class="panel glass">
+        <div class="panel-header"><h2>Cargar participantes</h2></div>
+
+        <div style="margin-bottom:20px;">
+          <h3 style="margin:0 0 8px; font-size:15px;">Desde archivo CSV</h3>
+          <p class="panel-hint" style="margin-top:0;">
+            Encabezados requeridos:&nbsp;
+            <code>usuario,nombre,email,whatsapp,steam_usuario,steam_perfil,steam_wishlist,generos,no_recibir,ampliacion</code>
+          </p>
+          <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+            <input id="csv-input" type="file" accept=".csv,text/csv"
+                   style="padding:8px; border:1px solid var(--border, #333); border-radius:8px; background:transparent; color:inherit;">
+            <button id="btn-upload-csv" class="btn btn-primary" disabled>
+              📤 Subir CSV
+            </button>
+            <button id="btn-download-template" class="btn btn-ghost btn-sm" type="button">
+              ⬇️ Descargar plantilla
+            </button>
+          </div>
+          <div id="upload-status" class="panel-hint" style="margin-top:10px;" hidden></div>
+        </div>
+
+        <div style="border-top:1px solid var(--border, #333); padding-top:16px;">
+          <h3 style="margin:0 0 8px; font-size:15px;">Agregar manualmente</h3>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input id="manual-usuario" class="search-input" placeholder="Usuario *" style="max-width:160px;">
+            <input id="manual-nombre"  class="search-input" placeholder="Nombre *"  style="max-width:180px;">
+            <input id="manual-email"   class="search-input" type="email" placeholder="Email *" style="max-width:200px;">
+            <input id="manual-whatsapp" class="search-input" placeholder="WhatsApp" style="max-width:140px;">
+            <button id="btn-add-manual" class="btn btn-secondary">➕ Agregar</button>
+          </div>
+          <div id="manual-status" class="panel-hint" style="margin-top:10px;" hidden></div>
+        </div>
+      </section>
+
       <section class="panel glass">
         <div class="panel-header">
           <h2>Participantes</h2>

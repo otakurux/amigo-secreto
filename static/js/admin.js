@@ -18,6 +18,12 @@ const $integrityL  = document.getElementById("integrity-checks");
 const $tbody       = document.getElementById("participants-body");
 const $search      = document.getElementById("search");
 
+const CSV_HEADERS = [
+  "usuario", "nombre", "email", "whatsapp",
+  "steam_usuario", "steam_perfil", "steam_wishlist",
+  "generos", "no_recibir", "ampliacion"
+];
+
 let participantes = [];
 
 /* ── API helpers ─────────────────────────────────── */
@@ -26,10 +32,11 @@ function authHeaders() {
 }
 
 async function api(path, options = {}) {
+  const isFormData = options.body instanceof FormData;
   const res = await fetch(path, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...authHeaders(),
       ...(options.headers || {}),
     },
@@ -396,7 +403,7 @@ document.querySelectorAll("#detail-modal [data-close]").forEach((el) => {
   });
 });
 
-/* ── Sorteo ──────────────────────────────────────── */
+/* ── Sorteo (ya existente, usa los endpoints actuales) ── */
 document.getElementById("btn-run-sorteo").addEventListener("click", async () => {
   if (!confirm("¿Ejecutar el sorteo ahora?\n\nSolo se puede ejecutar una vez.")) return;
   try {
@@ -417,6 +424,113 @@ document.getElementById("btn-reset-sorteo").addEventListener("click", async () =
   } catch (err) {
     toast(`❌ ${err.message}`, "fail");
   }
+});
+
+/* ── NUEVO: Carga de participantes ───────────────── */
+const $csvInput    = document.getElementById("csv-input");
+const $btnUpload   = document.getElementById("btn-upload-csv");
+const $uploadStat  = document.getElementById("upload-status");
+const $btnAddMan   = document.getElementById("btn-add-manual");
+const $manualStat  = document.getElementById("manual-status");
+const $btnTemplate = document.getElementById("btn-download-template");
+
+$csvInput.addEventListener("change", () => {
+  $btnUpload.disabled = !$csvInput.files || $csvInput.files.length === 0;
+});
+
+$btnUpload.addEventListener("click", async () => {
+  const file = $csvInput.files && $csvInput.files[0];
+  if (!file) return;
+
+  $btnUpload.disabled = true;
+  $btnUpload.textContent = "⏳ Subiendo…";
+  $uploadStat.hidden = true;
+
+  const fd = new FormData();
+  fd.append("file", file);
+
+  try {
+    const r = await api("/api/admin/participants/upload-csv", {
+      method: "POST",
+      body: fd,
+    });
+    const insertados = r.insertados ?? r.inserted ?? 0;
+    const omitidos   = r.omitidos ?? r.skipped ?? 0;
+    $uploadStat.textContent =
+      `✅ ${insertados} participantes insertados` +
+      (omitidos ? ` · ${omitidos} omitidos` : "");
+    $uploadStat.hidden = false;
+    $csvInput.value = "";
+    toast(`📤 CSV cargado · ${insertados} insertados`, "ok");
+    await refresh();
+  } catch (err) {
+    $uploadStat.textContent = `❌ ${err.message}`;
+    $uploadStat.hidden = false;
+    toast(`❌ ${err.message}`, "fail", 6000);
+  } finally {
+    $btnUpload.disabled = false;
+    $btnUpload.textContent = "📤 Subir CSV";
+  }
+});
+
+$btnAddMan.addEventListener("click", async () => {
+  const usuario  = document.getElementById("manual-usuario").value.trim();
+  const nombre   = document.getElementById("manual-nombre").value.trim();
+  const email    = document.getElementById("manual-email").value.trim();
+  const whatsapp = document.getElementById("manual-whatsapp").value.trim();
+
+  $manualStat.hidden = true;
+  if (!usuario || !nombre || !email) {
+    $manualStat.textContent = "⚠️ Usuario, nombre y email son obligatorios";
+    $manualStat.hidden = false;
+    return;
+  }
+
+  $btnAddMan.disabled = true;
+  $btnAddMan.textContent = "⏳";
+
+  try {
+    const r = await api("/api/admin/participants/upload", {
+      method: "POST",
+      body: JSON.stringify({
+        participantes: [{ usuario, nombre, email, whatsapp }],
+      }),
+    });
+    const insertados = r.insertados ?? r.inserted ?? 0;
+    if (insertados > 0) {
+      $manualStat.textContent = `✅ ${usuario} agregado`;
+      document.getElementById("manual-usuario").value = "";
+      document.getElementById("manual-nombre").value = "";
+      document.getElementById("manual-email").value = "";
+      document.getElementById("manual-whatsapp").value = "";
+      toast(`✅ ${usuario} agregado`, "ok");
+      await refresh();
+    } else {
+      $manualStat.textContent = "⚠️ No se insertó (¿usuario duplicado?)";
+    }
+    $manualStat.hidden = false;
+  } catch (err) {
+    $manualStat.textContent = `❌ ${err.message}`;
+    $manualStat.hidden = false;
+    toast(`❌ ${err.message}`, "fail", 6000);
+  } finally {
+    $btnAddMan.disabled = false;
+    $btnAddMan.textContent = "➕ Agregar";
+  }
+});
+
+$btnTemplate.addEventListener("click", () => {
+  const csv = CSV_HEADERS.join(",") + "\n" +
+    "juanperez,Juan Pérez,juan@example.com,+51999111222," +
+    "juan_steam,https://steamcommunity.com/id/juanperez," +
+    "https://store.steampowered.com/wishlist/id/juanperez/," +
+    "RPG,Acción,Libros,100\n";
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "participantes_plantilla.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
 });
 
 /* ── Init ────────────────────────────────────────── */
