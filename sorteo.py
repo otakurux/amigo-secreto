@@ -1,17 +1,16 @@
 """
-Ejecuta o reinicia el sorteo.
+Ejecuta o reinicia el sorteo en PostgreSQL.
 
 Uso:
-  python sorteo.py           # ejecuta el sorteo
-  python sorteo.py --info    # muestra estado actual
-  python sorteo.py --reset   # borra asignaciones previas
+  python sorteo.py
+  python sorteo.py --info
+  python sorteo.py --reset
 """
 
 import sys
-import sqlite3
 import argparse
 
-from src import config, sorteo as sorteo_mod, admin
+from src import db, sorteo as sorteo_mod, admin
 
 
 def _info(con):
@@ -31,21 +30,15 @@ def main() -> int:
     parser.add_argument("--info", action="store_true")
     args = parser.parse_args()
 
-    if not config.DB_PATH.exists():
-        print(f"❌ No existe {config.DB_PATH}. Corre data-load.py primero.")
-        return 1
-
-    con = sqlite3.connect(config.DB_PATH)
+    con = db.connect()
     try:
         if args.info:
             _info(con)
             return 0
-
         if args.reset:
             n = sorteo_mod.reset_sorteo(con)
-            print(f"🗑️  {n} asignaciones borradas. Listo para re-sortear.")
+            print(f"🗑️  {n} asignaciones borradas.")
             return 0
-
         result = sorteo_mod.ejecutar_sorteo(con)
         print(f"\n🎉 Sorteo completado")
         print(f"   Participantes : {result['total']}")

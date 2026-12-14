@@ -1,4 +1,4 @@
-"""Login de participantes y administrador."""
+"""src/api/routes/auth.py"""
 
 import hmac
 import hashlib
@@ -24,19 +24,23 @@ class AdminLogin(BaseModel):
 
 @router.post("/participant/login")
 def participant_login(body: ParticipantLogin, con=Depends(get_db)):
-    row = con.execute(
-        "SELECT nombre, pin_hash FROM participantes WHERE usuario=? AND codigo=?",
-        (body.usuario.strip(), body.codigo.strip()),
-    ).fetchone()
+    with con.cursor() as cur:
+        cur.execute(
+            "SELECT nombre, pin_hash FROM participantes "
+            "WHERE usuario=%s AND codigo=%s",
+            (body.usuario.strip(), body.codigo.strip()),
+        )
+        row = cur.fetchone()
+
     if not row:
         raise HTTPException(401, "Usuario o código incorrectos")
-    if hashlib.sha256(body.pin.encode()).hexdigest() != row["pin_hash"]:
+    if hashlib.sha256(body.pin.encode()).hexdigest() != row[1]:
         raise HTTPException(401, "PIN incorrecto")
 
     return {
         "token": security.create_participant_token(body.usuario.strip()),
         "usuario": body.usuario.strip(),
-        "nombre": row["nombre"],
+        "nombre": row[0],
     }
 
 

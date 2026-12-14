@@ -1,12 +1,4 @@
-"""
-Configuración centralizada leída desde .env.
-
-Diseño:
-  · `load_dotenv()` se ejecuta UNA vez aquí, no en cada módulo.
-  · Las rutas se resuelven a nivel de módulo (constantes).
-  · Los valores sensibles (FILE_ID, ADMIN_TOKEN, SMTP) se leen con
-    getters perezosos para que los tests puedan importar sin .env completo.
-"""
+"""Configuración centralizada leída desde .env."""
 
 import os
 from pathlib import Path
@@ -15,19 +7,18 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-# ──────────────────────────────────────────────────────────────
-# Rutas
-# ──────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────
+# Rutas de archivos (CSVs y Excel)
+# ─────────────────────────────────────────────
 DATA_DIR          = Path(os.getenv("DATA_DIR", "data"))
 EXCEL_LOCAL       = DATA_DIR / os.getenv("EXCEL_FILENAME", "respuestas_forms.xlsx")
 CSV_PARTICIPANTES = DATA_DIR / os.getenv("CSV_PARTICIPANTES", "participantes.csv")
 CSV_CREDENCIALES  = DATA_DIR / os.getenv("CSV_CREDENCIALES", "credenciales.csv")
-DB_PATH           = DATA_DIR / os.getenv("DB_FILENAME", "amigo_secreto.db")
 
 
-# ──────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────
 # Helpers de entorno
-# ──────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────
 def env_bool(name: str, default: bool = False) -> bool:
     val = os.getenv(name)
     if val is None:
@@ -35,13 +26,31 @@ def env_bool(name: str, default: bool = False) -> bool:
     return val.strip().lower() in {"1", "true", "yes", "sí"}
 
 
+def get_database_url() -> str:
+    """DSN de PostgreSQL. Falla si no está configurado."""
+    v = os.getenv("DATABASE_URL", "").strip()
+    if not v:
+        raise RuntimeError(
+            "Falta la variable 'DATABASE_URL' en el archivo .env.\n"
+            "Ejemplo: postgresql://usuario:pass@host:5432/dbname"
+        )
+    # Render a veces entrega 'postgres://...' → psycopg acepta ambos
+    return v
+
+
+def get_db_schema() -> str | None:
+    """
+    Schema opcional. Solo lo usan los tests para aislar.
+    En producción se queda en None → usa el search_path por defecto (public).
+    """
+    v = os.getenv("DB_SCHEMA", "").strip()
+    return v or None
+
+
 def get_file_id() -> str:
     v = os.getenv("FILE_ID", "").strip()
     if not v:
-        raise RuntimeError(
-            "Falta la variable 'FILE_ID' en el archivo .env.\n"
-            "Copia .env.example a .env y rellénala."
-        )
+        raise RuntimeError("Falta la variable 'FILE_ID' en .env")
     return v
 
 

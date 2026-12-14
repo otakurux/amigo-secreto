@@ -1,5 +1,5 @@
 """
-Wrapper del script de carga: CSV → SQLite.
+Wrapper del script de carga: CSV → PostgreSQL.
 
 Uso:
   python data-load.py

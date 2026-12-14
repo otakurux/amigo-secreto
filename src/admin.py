@@ -1,7 +1,8 @@
-"""Panel de administración — solo lectura, con column-level security."""
+"""src/admin.py — Panel de administración (sin `asignado_a`)."""
 
 import hmac
-import sqlite3
+import psycopg
+from psycopg.rows import dict_row
 
 from src import config
 
@@ -16,19 +17,16 @@ def verify_admin_token(token: str) -> bool:
     )
 
 
-def get_stats(con: sqlite3.Connection) -> dict:
-    cur = con.cursor()
-    total     = cur.execute("SELECT COUNT(*) FROM participantes").fetchone()[0]
-    enviados  = cur.execute(
-        "SELECT COUNT(*) FROM participantes WHERE email_sent_at IS NOT NULL"
-    ).fetchone()[0]
-    asignados = cur.execute(
-        "SELECT COUNT(*) FROM participantes WHERE asignado_a IS NOT NULL"
-    ).fetchone()[0]
-
-    meta = cur.execute(
-        "SELECT fecha, total, semilla FROM sorteo_meta WHERE id = 1"
-    ).fetchone()
+def get_stats(con: psycopg.Connection) -> dict:
+    with con.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM participantes")
+        total = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM participantes WHERE email_sent_at IS NOT NULL")
+        enviados = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM participantes WHERE asignado_a IS NOT NULL")
+        asignados = cur.fetchone()[0]
+        cur.execute("SELECT fecha, total, semilla FROM sorteo_meta WHERE id = 1")
+        meta = cur.fetchone()
 
     return {
         "total_participantes":     total,
@@ -43,49 +41,47 @@ def get_stats(con: sqlite3.Connection) -> dict:
     }
 
 
-def list_participants_summary(con: sqlite3.Connection) -> list[dict]:
-    con.row_factory = sqlite3.Row
-    rows = con.execute(
-        "SELECT * FROM admin_participants_view ORDER BY nombre COLLATE NOCASE"
-    ).fetchall()
-    return [dict(r) for r in rows]
+def list_participants_summary(con: psycopg.Connection) -> list[dict]:
+    with con.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM admin_participants_view ORDER BY LOWER(nombre)")
+        return [dict(r) for r in cur.fetchall()]
 
 
-def get_participant_detail(con: sqlite3.Connection, usuario: str) -> dict | None:
-    con.row_factory = sqlite3.Row
-    row = con.execute(
-        "SELECT * FROM admin_participants_view WHERE usuario = ?", (usuario,)
-    ).fetchone()
+def get_participant_detail(con: psycopg.Connection, usuario: str) -> dict | None:
+    with con.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM admin_participants_view WHERE usuario = %s", (usuario,))
+        row = cur.fetchone()
     return dict(row) if row else None
 
 
-def validate_sorteo_integrity(con: sqlite3.Connection) -> dict:
-    cur = con.cursor()
-    total     = cur.execute("SELECT COUNT(*) FROM participantes").fetchone()[0]
-    asignados = cur.execute(
-        "SELECT COUNT(*) FROM participantes WHERE asignado_a IS NOT NULL"
-    ).fetchone()[0]
-    self_assign = cur.execute(
-        "SELECT COUNT(*) FROM participantes WHERE usuario = asignado_a"
-    ).fetchone()[0]
-    orphans = cur.execute("""
-        SELECT COUNT(*) FROM participantes
-        WHERE asignado_a IS NOT NULL
-          AND asignado_a NOT IN (SELECT usuario FROM participantes)
-    """).fetchone()[0]
-    duplicate_recipients = cur.execute("""
-        SELECT COUNT(*) FROM (
-            SELECT asignado_a FROM participantes
+def validate_sorteo_integrity(con: psycopg.Connection) -> dict:
+    with con.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM participantes")
+        total = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM participantes WHERE asignado_a IS NOT NULL")
+        asignados = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM participantes WHERE usuario = asignado_a")
+        self_assign = cur.fetchone()[0]
+        cur.execute("""
+            SELECT COUNT(*) FROM participantes
             WHERE asignado_a IS NOT NULL
-            GROUP BY asignado_a HAVING COUNT(*) > 1
-        )
-    """).fetchone()[0]
+              AND asignado_a NOT IN (SELECT usuario FROM participantes)
+        """)
+        orphans = cur.fetchone()[0]
+        cur.execute("""
+            SELECT COUNT(*) FROM (
+                SELECT asignado_a FROM participantes
+                WHERE asignado_a IS NOT NULL
+                GROUP BY asignado_a HAVING COUNT(*) > 1
+            ) sub
+        """)
+        duplicates = cur.fetchone()[0]
 
     checks = {
         "todos_asignados":           asignados == total and total > 0,
         "sin_auto_asignacion":       self_assign == 0,
         "sin_asignados_huerfanos":   orphans == 0,
-        "sin_receptores_duplicados": duplicate_recipients == 0,
+        "sin_receptores_duplicados": duplicates == 0,
     }
     return {
         "total": total,

@@ -1,25 +1,13 @@
-"""Dependencias de FastAPI: conexión a BD y usuarios autenticados."""
+"""src/api/deps.py — Dependencias de FastAPI (conexión PostgreSQL + auth)."""
 
-import sqlite3
 from fastapi import Depends, HTTPException, Header
 
-from src import config
+from src import db, config
 from src.api import security
 
 
 def get_db():
-    if not config.DB_PATH.exists():
-        raise HTTPException(500, "Base de datos no inicializada")
-
-    con = sqlite3.connect(
-        config.DB_PATH,
-        check_same_thread=False,
-        timeout=10,
-    )
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA foreign_keys=ON")
-
+    con = db.connect()
     try:
         yield con
     finally:

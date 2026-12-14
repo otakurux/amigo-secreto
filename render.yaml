@@ -1,0 +1,47 @@
+databases:
+  - name: amigo-secreto-db
+    plan: free
+    region: oregon
+    databaseName: amigo_secreto
+    user: amigo_user
+
+services:
+  - type: web
+    name: amigo-secreto
+    runtime: python
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn src.api.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: amigo-secreto-db
+          property: connectionString
+      - key: DATA_DIR
+        value: /tmp/data          # Los CSVs son temporales; la BD es lo importante
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: EMAIL_ENABLED
+        value: "true"
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SMTP_USE_TLS
+        value: "true"
+      - key: APP_URL
+        sync: false
+      - key: ALLOW_ADMIN_PREVIEW
+        value: "false"
